@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 
 from app.core.config import get_settings
 from app.core.logger import get_logger
@@ -44,10 +45,15 @@ app = FastAPI(
 )
 
 # CORS（前端开发跨域）
+# 认证走 Authorization 头而不是 Cookie，所以通配来源时必须关闭 credentials：
+# 规范禁止 allow_origins=["*"] 与 allow_credentials=True 同时生效，浏览器会直接拒绝带凭证的响应。
+# 需要限定来源时在 .env 配置 CORS_ORIGINS=https://a.com,https://b.com
+_cfg = get_settings()
+_cors_origins = [o.strip() for o in _cfg.cors_origins.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins or ["*"],
+    allow_credentials=bool(_cors_origins),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -56,8 +62,22 @@ app.add_middleware(
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(MetricsMiddleware)
 
+
+class SSESafeGZipMiddleware(GZipMiddleware):
+    """传输压缩，但强制跳过 SSE 流式响应。
+
+    GZip 按 zlib 块缓冲数据，对 text/event-stream 会把逐字输出攒成一大块，
+    前端表现为「卡住数秒后整段蹦出来」，与流式交互相悖。
+    Starlette 新版默认已排除该类型，这里显式声明，防止依赖版本变化后行为回退。
+    """
+
+    def __init__(self, app, **kwargs) -> None:
+        kwargs["exclude_content_types"] = tuple(DEFAULT_EXCLUDED_CONTENT_TYPES) + ("text/event-stream",)
+        super().__init__(app, **kwargs)
+
+
 # 传输压缩：JS/CSS/JSON 体积可降到 1/3 左右，低带宽环境首屏明显更快
-app.add_middleware(GZipMiddleware, minimum_size=800)
+app.add_middleware(SSESafeGZipMiddleware, minimum_size=800)
 
 # 注册路由
 for r in routers_list:

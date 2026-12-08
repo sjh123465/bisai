@@ -496,7 +496,7 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       _localStatus('当前浏览器不支持 WebAssembly，已回退服务端检索');
       return;
     }
-    _localStatus('已开启：首次搜索会下载端侧模型（约 25 MB）');
+    _localStatus('已开启：首次搜索会下载端侧模型（约 24 MB）');
   }
 
   function _renderSearchResults(nodes, q, meta) {

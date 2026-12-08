@@ -398,15 +398,32 @@ VECTOR_DOCS = [
 ]
 
 
+# 节点别名：学生提问里的同义词、英文缩写和邻近表述。
+# 作用：像「邻接矩阵和邻接表怎么选」这种不含节点名的自然语言，也能命中 graph_representation。
+ALIASES = {
+    "graph_representation": ["邻接矩阵", "邻接表", "图的表示", "图的存储方式", "存图"],
+    "red_black_tree": ["RBT", "红黑树性质"],
+    "binary_search_tree": ["BST", "二叉查找树", "二叉排序树"],
+    "avl_tree": ["平衡二叉树"],
+    "dynamic_programming": ["DP", "动规"],
+    "union_find": ["DSU", "不相交集合"],
+    "b_plus_tree": ["B+树", "B+ 树索引"],
+    "page_replacement": ["页面置换算法", "缺页置换"],
+    "tcp_handshake": ["TCP 握手"],
+    "http": ["HTTPS"],
+    "min_spanning_tree": ["MST"],
+    "shortest_path": ["最短路"],
+}
+
+
 async def init_knowledge_base():
     """初始化图谱 + 向量库"""
     g = get_graph()
     v = get_vector()
 
-    # 1. 灌入图谱节点
+    # 1. 灌入图谱节点（add_node 幂等，保证已有数据目录也能补上 aliases）
     for nid, name, cat, desc in NODES:
-        if not g.get_node(nid):
-            g.add_node(nid, name, category=cat, description=desc)
+        g.add_node(nid, name, category=cat, description=desc, aliases=ALIASES.get(nid, []))
     for src, tgt, rel in EDGES:
         if g.get_node(src) and g.get_node(tgt):
             g.add_edge(src, tgt, relation=rel)

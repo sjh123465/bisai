@@ -5,6 +5,7 @@ Reranker 策略：
 - 无 Key → 用规则（图谱前置关系权重 + 向量距离）重排
 """
 from typing import Optional
+import re
 from app.services.graph_service import get_graph
 from app.services.vector_service import get_vector
 from app.services.embedding_service import cosine_sim_remote
@@ -17,6 +18,8 @@ logger = get_logger("graphrag")
 GRAPH_NODE_WEIGHT = 0.3
 # embedding-3 Reranker 与规则分数的阈值差（小于此值认为接近，才触发 LLM 裁决）
 RERANK_THRESHOLD = 0.1
+# 对比类问句：拆成多实体分别检索，避免「A 和 B 的区别」只召回其中一个
+_COMPARE_RE = re.compile(r"\s*(?:和|与|跟|vs\.?|对比|比较|区别|差异|不同)\s*", re.IGNORECASE)
 
 
 class GraphRAGService:
@@ -38,8 +41,8 @@ class GraphRAGService:
         2. 向量粗检索 Top-K
         3. Reranker 重排序：有智谱 Key 用 embedding-3，否则规则
         """
-        # 1. 图谱检索
-        matched_nodes = self.graph.search_nodes(query, top_k=node_top_k)
+        # 1. 图谱检索（对比类问句会拆成多实体分别召回）
+        matched_nodes = self._match_nodes(query, top_k=node_top_k)
         graph_context = []
         seen_ids = set()
         for node in matched_nodes:
@@ -90,6 +93,25 @@ class GraphRAGService:
             "vector_chunks": vector_results,
         }
 
+    def _match_nodes(self, query: str, top_k: int = 5) -> list[dict]:
+        """图谱节点匹配：整句优先，对比类问句再按实体拆分补齐。
+
+        「红黑树和 AVL 树有什么区别」这类问题包含两个实体，
+        只按整句打分容易让其中一侧挤不进 Top-K，拆开各搜一次更稳。
+        """
+        nodes = self.graph.search_nodes(query, top_k=top_k)
+        seen = {n["id"] for n in nodes}
+        if _COMPARE_RE.search(query):
+            for part in _COMPARE_RE.split(query):
+                part = part.strip()
+                if len(part) < 2:
+                    continue
+                for node in self.graph.search_nodes(part, top_k=2):
+                    if node["id"] not in seen:
+                        nodes.append(node)
+                        seen.add(node["id"])
+        return nodes
+
     async def _rerank(
         self, query: str, candidates: list[dict], config: Optional[LLMConfig]
     ) -> list[dict]:
@@ -110,7 +132,7 @@ class GraphRAGService:
 
         # 规则重排：向量距离越近分越高（cosine 距离 = 1 - 相似度，所以越小越好）
         # 加上图谱节点匹配权重
-        graph_ids = set(n["id"] for n in self.graph.search_nodes(query, top_k=5))
+        graph_ids = set(n["id"] for n in self._match_nodes(query, top_k=5))
         scored = []
         for c in candidates:
             dist = c.get("distance", 1.0)

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     # 安全
     auth_secret: str = ""                      # HMAC 签名密钥，留空用开发默认
     rate_limit_per_min: int = 60               # 每 IP 每分钟请求上限
+    # CORS 允许来源，逗号分隔；留空表示任意来源（仅适合本地/演示，且不携带 Cookie）
+    cors_origins: str = ""
 
     # Data
     data_dir: str = "./data"

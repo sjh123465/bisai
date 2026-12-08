@@ -42,13 +42,13 @@
 - **安全执行**：subprocess 沙箱 + 危险模块黑名单 + 超时；可选 Docker 模式（当前镜像未内置 docker CLI，默认 subprocess）。
 - **内容安全**：输入侧识别并剥离提示词注入（忽略指令、索取系统提示词、越狱模板），输出侧对系统命令、递归删除、反弹连接等高风险代码附加风险提示；全部规则本地执行，不依赖外部审核服务。
 - **MCP 工具服务**：除内置 Function Calling 外，另提供 stdio MCP Server（`initialize` / `tools/list` / `tools/call`），把知识检索、AST 分析、沙箱执行、学习路径四个能力暴露给支持 MCP 的客户端。
-- **检索评测**：34 条人工标注问题（问题 → 期望知识节点），`python scripts/eval_retrieval.py` 输出 Recall@5 与 MRR，本地链路实测 Recall@5 94.1% / MRR 0.836。
+- **检索评测**：34 条人工标注问题（问题 → 期望知识节点），`python scripts/eval_retrieval.py` 输出 Recall@5 与 MRR，本地链路实测 Recall@5 100% / MRR 0.947。
 - **个人学情**：本地 BKT 掌握度、错题本、今日统计、近 7 天曲线、图谱 hover 联动；可打开「个人学情档案」逐知识点查看掌握度 / 趋势 / 来源 / 错题，并调用自己的 LLM 生成整体或单知识点分析；对话与最近一份 AI 分析也会在本地保存，刷新后可恢复；支持导出 / 导入 / 清空。
 - **统一作业**：教师多班级、邀请码、作业快照、学生一次提交、服务端确定性判分、教师看板。
 - **判题方案**：选择题答案键、编程题测试用例、AST 规则、关键词规则、PEP8 规则等；按规则权重聚合。
 - **多模态**：智谱 GLM-4V-Flash 截图答疑（需选择智谱 Key）。
 - **零构建前端**：ES Modules + 本地 vendor 依赖，断网可加载；语音提问、响应式布局、图谱缩放/筛选。
-- **端侧 AI（实验）**：图谱页可开启「端侧语义检索」，用 **Transformers.js + ONNX Runtime Web** 在浏览器内做向量化与余弦排序，查询不出本机；模型与 wasm 均本地托管，首次加载后离线可用，失败自动回退服务端检索。
+- **端侧 AI（实验）**：图谱页可开启「端侧语义检索」，用 **Transformers.js + ONNX Runtime Web** 在浏览器内做向量化与余弦排序，查询不出本机；采用中文模型 bge-small-zh-v1.5（首次约 24 MB，之后浏览器缓存），wasm 运行时本地托管，加载失败或超时自动回退服务端检索。
 - **多模态 → 代码分析**：截图识别出的回答里若含代码，会出现「分析识别出的代码（AST）」按钮，一键送入 AST 分析，省去复制粘贴。
 
 ---
@@ -104,7 +104,7 @@
 - 无需 Node.js（前端零构建；vendor 已本地化；Node 仅用于可选的 ESLint / 类型检查）
 - Docker 可选
 - 磁盘预留 **约 740 MB**：完整后端 venv 约 620 MB（含 fastembed/onnxruntime/chromadb/OCR），bge-small 模型约 91 MB（无需 torch），前端 vendor 约 12 MB（含端侧 ONNX 运行时 9.6 MB）
-- 网络：首次启动需下载 bge-small 模型；默认走 `HF_ENDPOINT=https://hf-mirror.com` 镜像；端侧检索首次需下载约 25 MB 模型
+- 网络：首次启动需下载 bge-small 模型；默认走 `HF_ENDPOINT=https://hf-mirror.com` 镜像；端侧检索首次需下载约 24 MB 模型
 
 ### 源码运行
 
@@ -175,7 +175,8 @@ cd backend
 python scripts/eval_retrieval.py
 ```
 
-34 条人工标注问题，输出 Recall@5 与 MRR（本地 bge-small + 规则重排，不需要任何 API Key）。
+34 条人工标注问题，输出 Recall@5 与 MRR（本地 bge-small + 别名/多实体召回 + 规则重排，不需要任何 API Key）。
+当前结果：**Recall@5 100%（34/34）、MRR 0.947**。
 
 ### MCP 工具服务（可选）
 
@@ -226,6 +227,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 截图答疑：需智谱 GLM；识别结果里含代码时会出现「分析识别出的代码（AST）」按钮，一键送入静态分析
 - 语音提问：Chrome / Edge Web Speech API
 - 思考步骤条：SSE `status` 旁路事件，不进入正文
+- 断流保护：连接提前中断时提示「回答中断」并给出「重试本次回答」按钮；回答完成后显示本轮用时（秒）
 - 设置页内置「隐私说明」，逐条列明数据存放位置、是否上送与清除方式
 
 ### 📚 知识库 · 我的书架
@@ -377,6 +379,7 @@ X-LLM-Model: <可选，覆盖预设模型>
 |---|---|---|
 | `AUTH_SECRET` | 开发默认值 | 生产必须设置 |
 | `RATE_LIMIT_PER_MIN` | `60` | 每 IP 每分钟请求上限 |
+| `CORS_ORIGINS` | 空（任意来源） | 允许的前端来源，逗号分隔；公网部署建议填写实际域名 |
 | `SANDBOX_MODE` | `subprocess` | `auto` / `docker` / `subprocess` |
 | `SANDBOX_TIMEOUT` | `5` | 沙箱超时 |
 | `DATA_DIR` | `./data` | 数据目录 |
@@ -496,7 +499,7 @@ python -m pytest tests -v
 - Web 前端没有构建链，所有逻辑为原生 ES Modules；规模再大建议迁移到 Vue/React。
 - JSON 班级存储只支持单进程；并发量上来需迁移 SQLite/PostgreSQL。
 - 目前只支持 DeepSeek / 智谱两个 provider 预设；没有本地 Ollama 直连。
-- 端侧语义检索使用英文 MiniLM 模型（约 25 MB），对中文近义词的区分不如服务端 bge-small-zh；实测「红黑树」查询首位是「后序遍历」（相似 70%），因此默认关闭，仅作为端侧推理能力演示，可替换为中文模型。
+- 端侧语义检索使用中文模型 bge-small-zh-v1.5（量化后约 24 MB），实测「红黑树」查询首位即「红黑树」（相似 65%）；首次使用需从镜像下载模型，网络过慢时会在 120 秒后提示超时并自动回退服务端检索。
 - 个人练习/作业接口的防滥用仍需根据部署场景继续加强。
 
 ---

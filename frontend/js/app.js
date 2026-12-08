@@ -371,19 +371,34 @@ import { showToast } from './components/ui.js';
     const code = document.getElementById('code-input').value.trim();
     const userTime = new Date().toISOString();
     input.value = '';
-    isStreaming = true;
     hideWelcome();
-    document.getElementById('send-btn').disabled = true;
 
     // 用户消息
     addMessage('user', message, false, _formatChatTime(userTime));
     // 记录本次提问原文，供渐进式按钮（render.js）生成追问语——比 DOM 回溯可靠
     window.__cmLastQuery = message;
 
+    await _runAssistantTurn({message, code, userTime});
+  }
+
+  /**
+   * 执行一轮 AI 回答（可被重试复用）。
+   * @param {{message:string, code:string, userTime:string}} turn
+   * @returns {Promise<void>}
+   */
+  async function _runAssistantTurn(turn) {
+    if (isStreaming) return;
+    const {message, code, userTime} = turn;
+    isStreaming = true;
+    document.getElementById('send-btn').disabled = true;
+
     // AI 消息占位
     const aiWrap = addMessage('assistant', '', true);
     const statusBox = attachStatusBox(aiWrap);
+    const startedAt = performance.now();
     let buffer = '';
+    let streamOpened = false;
+    let ended = false;
 
     try {
       const resp = await fetch(API + '/chat/stream', {
@@ -400,6 +415,7 @@ import { showToast } from './components/ui.js';
         })
       });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      streamOpened = true;
 
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
@@ -430,12 +446,17 @@ import { showToast } from './components/ui.js';
             buffer += data.content;
             updateMessage(aiWrap, buffer, true);
           } else if (data.type === 'end') {
+            ended = true;
             updateMessage(aiWrap, buffer, false);
             collapseStatus(statusBox);
             trackTopics(buffer);
+            _markElapsed(aiWrap, performance.now() - startedAt);
           }
         }
       }
+
+      // 连接被提前关闭（后端异常/网络断开）时没有 end 事件，不能把半截回答当成品
+      if (!ended) throw new Error('连接提前结束');
 
       // 保存历史：内存供本轮请求使用，同时写入当前账号的本地持久化
       chatHistory.push({role: 'user', content: message});
@@ -443,11 +464,47 @@ import { showToast } from './components/ui.js';
       appendChatTurn(message, buffer, userTime, new Date().toISOString());
     } catch(e) {
       collapseStatus(statusBox);
-      updateMessage(aiWrap, '请求失败：' + e.message + '\n\n请确认后端已启动，并在右上角「配置模型」中填写你自己的远程 API Key', false);
+      const interrupted = streamOpened;
+      const detail = interrupted && buffer
+        ? `已收到 ${buffer.length} 字，连接提前中断（${e.message}）`
+        : e.message;
+      const tip = interrupted
+        ? '可以点击下方「重试」重新生成本次回答。'
+        : '请确认后端已启动，并在右上角「配置模型」中填写你自己的远程 API Key';
+      updateMessage(aiWrap, `${interrupted ? '回答中断' : '请求失败'}：${detail}\n\n${tip}`, false);
+      _attachRetry(aiWrap, turn);
     } finally {
       isStreaming = false;
       document.getElementById('send-btn').disabled = false;
     }
+  }
+
+  /** 在消息末尾追加「用时 x.x 秒」（放在气泡下方，移动端也可见） */
+  function _markElapsed(wrap, ms) {
+    const host = wrap.querySelector('.flex-1') || wrap;
+    if (host.querySelector('.msg-elapsed') || !(ms > 0)) return;
+    const span = document.createElement('div');
+    span.className = 'msg-elapsed text-[11px] text-slate-400 mt-1';
+    span.textContent = `用时 ${(ms / 1000).toFixed(1)} 秒`;
+    host.appendChild(span);
+  }
+
+  /** 断流/失败后提供重试：移除失败气泡，用同一提问重新请求 */
+  function _attachRetry(wrap, turn) {
+    const host = wrap.querySelector('.flex-1') || wrap;
+    const box = document.createElement('div');
+    box.className = 'mt-2';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'text-xs px-3 py-1 rounded-full border border-slate-300 text-slate-600 hover:bg-slate-100';
+    btn.textContent = '重试本次回答';
+    btn.addEventListener('click', () => {
+      if (isStreaming) return;
+      wrap.remove();
+      _runAssistantTurn(turn);
+    });
+    box.appendChild(btn);
+    host.appendChild(box);
   }
 
   function sendQuick(msg) {

@@ -65,11 +65,17 @@ class KnowledgeGraph:
 
     # ---------- 检索 ----------
     def search_nodes(self, query: str, top_k: int = 5) -> list[dict]:
-        """模糊搜索节点（ID / name），支持双向包含。
+        """模糊搜索节点（ID / name / aliases），支持双向包含。
 
         既支持「红」→「红黑树」这类短查询，也支持
         「红黑树的五条性质是什么」→「红黑树」这类自然语言长问句：
-        后者要求节点名出现在问题里，否则整句永远无法成为节点名的子串。
+        后者要求节点名（或别名）出现在问题里，否则整句永远无法成为节点名的子串。
+
+        排序在同分时看「出现在问题中的位置」，越靠前越优先：
+        「红黑树和 AVL 树有什么区别」应把红黑树排在 AVL 之前。
+        例外是「X的Y」：若 Y 也是具体知识点（操作/算法/结构），X 只是修饰语，
+        如「二叉树的中序遍历」应以中序遍历为主；但「堆排序的时间复杂度」里
+        「时间复杂度」属于通用概念，主语仍是堆排序。
         """
         q = (query or "").strip().lower()
         if not q:
@@ -78,23 +84,66 @@ class KnowledgeGraph:
         for nid, attrs in self.graph.nodes(data=True):
             nid_l = nid.lower()
             name = str(attrs.get("name", "")).lower()
+            aliases = [str(a).lower() for a in attrs.get("aliases") or [] if a]
             score = 0.0
+            # 隐含「在问题里出现的位置」，没出现则排到末尾
+            pos = len(q) + 1
+            hits = []  # 名称/别名在问题中的出现位置
             if q == nid_l or q == name:
                 score += 12
-            elif q in nid_l:
-                score += 6
-            elif q in name:
-                score += 5
-            # 反向包含：节点名出现在问题里（长问句的主要命中路径）
-            if name and name in q and name != q:
-                score += 6 + min(len(name), 6)
-            if nid_l in q and nid_l != q:
-                score += 5
+                pos = 0
+            else:
+                if q in nid_l:
+                    score += 6
+                elif q in name:
+                    score += 5
+                # 反向包含：节点名/别名出现在问题里（长问句的主要命中路径）
+                for term in [name] + aliases:
+                    if term and term != q and term in q:
+                        spot = q.find(term)
+                        score += 6
+                        pos = min(pos, spot)
+                        hits.append((term, spot))
+                if nid_l != q and nid_l in q:
+                    score += 5
+                    pos = min(pos, q.find(nid_l))
+                # 别名作为查询子串：如「邻接表」→ graph_representation
+                if any(q in alias for alias in aliases):
+                    score += 4
             if score > 0:
-                scored.append((score, len(name), {"id": nid, **attrs}))
-        # 同名/高分时优先更长的节点名，避免「堆」压过「堆排序」这类情况
-        scored.sort(key=lambda x: (-x[0], -x[1]))
-        return [item[2] for item in scored[:top_k]]
+                scored.append({
+                    "score": score,
+                    "pos": pos,
+                    "len": len(name),
+                    "node": {"id": nid, **attrs},
+                    "hits": hits,
+                })
+
+        # 「X的Y」消歧：若 Y 是具体知识点，把 X 当修饰语降权
+        specific_categories = {"operation", "algorithm", "structure"}
+        starts = {}
+        for item in scored:
+            for _, spot in item["hits"]:
+                starts.setdefault(spot, []).append(item)
+        for item in scored:
+            for term, spot in item["hits"]:
+                end = spot + len(term)
+                if q[end:end + 1] != "的":
+                    continue
+                head = end + 1
+                while q[head:head + 1].isspace():
+                    head += 1
+                head_items = starts.get(head) or []
+                if any(
+                    h is not item and h["node"].get("category") in specific_categories
+                    for h in head_items
+                ):
+                    item["score"] -= 2
+                    break
+
+        # 同分时先看出现位置，再让更长的节点名优先，避免「堆」压过「堆排序」
+        scored.sort(key=lambda x: (-x["score"], x["pos"], -x["len"]))
+        return [item["node"] for item in scored[:top_k]]
 
     def get_neighbors(self, node_id: str, max_depth: int = 2) -> list[dict]:
         """获取节点的多跳邻居，返回子图节点列表"""

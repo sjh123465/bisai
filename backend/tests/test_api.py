@@ -8,6 +8,13 @@ def test_health(client):
     assert r.json()["status"] == "ok"
 
 
+def test_cors_does_not_mix_wildcard_with_credentials(client):
+    """规范禁止 allow_origins=["*"] 与 allow_credentials=True 同时生效"""
+    r = client.get("/health", headers={"Origin": "http://localhost:3000"})
+    assert r.headers.get("access-control-allow-origin") == "*"
+    assert "access-control-allow-credentials" not in r.headers
+
+
 def test_login_wrong_password(client):
     r = client.post("/api/auth/login", json={"username": "teacher", "password": "nope"})
     assert r.status_code == 401
