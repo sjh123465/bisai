@@ -372,7 +372,7 @@ import {
     const weakEl = document.getElementById('stat-weak');
     const stuEl = document.getElementById('stat-students');
     const weak = getWeakPoints(0.6, 999).length;
-    if (weakEl) { weakEl.textContent = weak || '暂无'; weakEl.classList.toggle('text-sm', !weak); }
+    if (weakEl) { weakEl.textContent = weak ? String(weak) : '暂无'; weakEl.classList.toggle('text-sm', !weak); }
     if (stuEl) { stuEl.textContent = '本地'; stuEl.classList.add('text-sm'); }
   }
 
@@ -394,7 +394,7 @@ import {
           if (stuEl) { stuEl.textContent = total ?? '暂无'; stuEl.classList.toggle('text-sm', !total); }
           const heatmap = d.heatmap || {};
           const weak = Object.values(heatmap).filter(h => h.avg < 0.6).length;
-          if (weakEl) { weakEl.textContent = Object.keys(heatmap).length ? weak : '暂无'; weakEl.classList.toggle('text-sm', !Object.keys(heatmap).length); }
+          if (weakEl) { weakEl.textContent = Object.keys(heatmap).length ? String(weak) : '暂无'; weakEl.classList.toggle('text-sm', !Object.keys(heatmap).length); }
         } else {
           if (stuEl) { stuEl.textContent = '暂无'; stuEl.classList.add('text-sm'); }
           if (weakEl) { weakEl.textContent = '暂无'; weakEl.classList.add('text-sm'); }

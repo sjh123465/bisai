@@ -244,7 +244,7 @@ function getStudyStreak(source = 'all') {
 
 /**
  * 个人学情档案：按知识点聚合掌握度、练习量、正确率、错题与 BKT 轨迹。
- * @param {'all'|'personal'|'assignment'} source - 数据来源筛选
+ * @param {string} source - 数据来源筛选：all / personal / assignment
  */
 function getConceptStats(source = 'all') {
   const p = loadProfile();

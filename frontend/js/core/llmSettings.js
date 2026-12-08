@@ -43,7 +43,7 @@ function getLLMSettings() {
 }
 
 /** 保存配置。remember=true 时持久化到 localStorage。 */
-function saveLLMSettings({ provider = 'deepseek', apiKey, model, remember = false }) {
+function saveLLMSettings({ provider = 'deepseek', apiKey, model = '', remember = false }) {
   const key = (apiKey || '').trim();
   if (!key) throw new Error('请填写 API Key');
   const preset = PROVIDER_DEFAULTS[provider] || PROVIDER_DEFAULTS.deepseek;

@@ -120,7 +120,7 @@ import {
 
   /**
    * 按当前知识点生成一道题目（选择题 / 判断题 / 编程题）。
-   * @param {HTMLButtonElement} [btn] - 触发按钮，用于 loading 态
+   * @param {HTMLElement} [btn] - 触发按钮，用于 loading 态
    * @returns {Promise<void>}
    */
   async function generateQuestion(btn) {
@@ -447,7 +447,7 @@ import {
 
   /**
    * 双轨批改：沙箱跑测试用例（客观轨）+ LLM 代码评审（主观轨），并联动 BKT / 错题本。
-   * @param {HTMLButtonElement} [btn] - 提交按钮
+   * @param {HTMLElement} [btn] - 提交按钮
    * @returns {Promise<void>}
    */
   async function gradeQuestion(btn) {
@@ -689,7 +689,7 @@ import {
       answeredEl.textContent = d.answered ?? 0;
       document.getElementById('today-accuracy').textContent =
         d.accuracy === null || d.accuracy === undefined ? '—' : Math.round(d.accuracy * 100) + '%';
-      document.getElementById('today-streak').textContent = d.streak ?? 0;
+      document.getElementById('today-streak').textContent = String(d.streak ?? 0);
       const empty = document.getElementById('today-empty');
       if (empty) empty.classList.toggle('hidden', (d.answered || 0) > 0);
     } catch (e) {

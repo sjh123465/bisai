@@ -74,7 +74,10 @@ class KnowledgeRouter:
             merged.graph_upstream.update(result.graph_upstream or {})
             merged.graph_downstream.update(result.graph_downstream or {})
             for chunk in result.chunks:
-                key = f"{chunk.source_type}:{chunk.chunk_id}" if chunk.chunk_id else f"{chunk.source_type}:{chunk.text[:80]}"
+                if chunk.chunk_id:
+                    key = f"{chunk.source_type}:{chunk.chunk_id}"
+                else:
+                    key = f"{chunk.source_type}:{chunk.text[:80]}"
                 if key in seen_chunks:
                     continue
                 seen_chunks.add(key)

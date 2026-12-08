@@ -31,8 +31,8 @@ SUPPORTED_EXTENSIONS = {
 _CHAPTER_RE = re.compile(
     r"^\s*(第[一二三四五六七八九十百千零〇0-9]+[章节部分篇卷]"
     r"|Chapter\s+\d+"
-    r"|\d+(?:\.\d+){0,3}[、.\s]\s*\S)"
-    , re.IGNORECASE
+    r"|\d+(?:\.\d+){0,3}[、.\s]\s*\S)",
+    re.IGNORECASE
 )
 
 
@@ -733,9 +733,17 @@ def chunk_blocks(
                     if tail:
                         buf = [tail]
                         buf_len = len(tail)
-                meta = {"chapter": block.chapter or meta["chapter"], "page": block.page or meta["page"], "kind": block.kind}
+                meta = {
+                    "chapter": block.chapter or meta["chapter"],
+                    "page": block.page or meta["page"],
+                    "kind": block.kind,
+                }
             if not buf:
-                meta = {"chapter": block.chapter or meta["chapter"], "page": block.page or meta["page"], "kind": block.kind}
+                meta = {
+                    "chapter": block.chapter or meta["chapter"],
+                    "page": block.page or meta["page"],
+                    "kind": block.kind,
+                }
             buf.append(piece)
             buf_len += len(piece) + 1
         if len(chunks) >= max_chunks:

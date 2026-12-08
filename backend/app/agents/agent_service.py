@@ -16,6 +16,9 @@ from app.services.ast_service import analyze_code, features_to_text
 from app.services.graph_service import get_graph
 from app.services.exam_service import get_exam
 from app.core.logger import get_logger
+from app.core.safety import (code_risk_notice, detect_high_risk_code,
+                             injection_notice, strip_injection,
+                             system_guard_note)
 
 logger = get_logger("agent")
 
@@ -413,11 +416,15 @@ class AgentService:
         3. 模型停止请求工具后，流式输出最终引导回答
         """
         # 构建当前消息
+        user_message, injection_reasons = strip_injection(user_message)
         current_content = user_message
         if code_context:
             current_content += f"\n\n📝 学生提交的代码:\n```python\n{code_context}\n```"
 
         system_content = SYSTEM_PROMPT
+        if injection_reasons:
+            logger.warning(f"检测到疑似提示词注入：{injection_reasons}")
+            system_content += system_guard_note(injection_reasons)
         scope_text = self.knowledge.source_summary(
             self.knowledge_sources, self.user_id, self.book_titles
         )
@@ -448,6 +455,7 @@ class AgentService:
             else:
                 messages.extend(history)
         messages.append({"role": "user", "content": current_content})
+        notice = injection_notice(injection_reasons) if injection_reasons else ""
 
         # ---- 多轮工具调度：最多 MAX_TOOL_ROUNDS 轮 ----
         for round_idx in range(MAX_TOOL_ROUNDS):
@@ -476,11 +484,16 @@ class AgentService:
                 final_text = str(message.get("content") or "").strip()
                 if final_text:
                     yield _status("answering", "正在整合检索结果，生成引导回答")
+                    if notice:
+                        yield notice
                     for i in range(0, len(final_text), 48):
                         yield final_text[i:i + 48]
+                    risks = detect_high_risk_code(final_text)
+                    if risks:
+                        yield code_risk_notice(risks)
                     return
                 # 极少数模型会返回空 content；此时兜底流式生成，messages 最后一条仍是 user/tool
-                async for chunk in self._stream_answer(messages):
+                async for chunk in self._stream_answer(messages, prefix=notice):
                     yield chunk
                 return
 
@@ -516,7 +529,8 @@ class AgentService:
                     "content": f"（工具 {failed_str} 暂时不可用，请直接基于你已有的知识作答，"
                                f"不要再请求任何工具。若信息不足，请坦诚说明并给出你能确定的部分。）",
                 })
-                async for chunk in self._stream_answer(messages, prefix=f"⚠️ 工具 {failed_str} 暂时不可用，以下为直接推理结果：\n\n"):
+                async for chunk in self._stream_answer(
+                        messages, prefix=notice + f"⚠️ 工具 {failed_str} 暂时不可用，以下为直接推理结果：\n\n"):
                     yield chunk
                 return
 
@@ -526,7 +540,7 @@ class AgentService:
             "role": "user",
             "content": "（工具调用已达上限，请直接基于以上已获取的信息作答，不要再请求工具。）",
         })
-        async for chunk in self._stream_answer(messages):
+        async for chunk in self._stream_answer(messages, prefix=notice):
             yield chunk
 
     async def _stream_answer(self, messages: list[dict], prefix: str = "") -> AsyncGenerator[str, None]:
@@ -534,17 +548,24 @@ class AgentService:
         yield _status("answering", "正在整合检索结果，生成引导回答")
         if prefix:
             yield prefix
+        collected = []
         try:
             async for chunk in self.llm.chat_stream(messages, temperature=0.6):
+                collected.append(chunk)
                 yield chunk
         except Exception as e:
             logger.error(f"流式回答中断: {e}")
             yield f"\n\n⚠️ 回答中断：{e}\n\n请稍后重试；若持续失败，请检查右上角「配置模型」中的 API Key 与网络连通性。"
+            return
+        risks = detect_high_risk_code("".join(collected))
+        if risks:
+            yield code_risk_notice(risks)
 
     # ---------- 单轮同步对话（不带工具调度，快速响应） ----------
 
     async def quick_answer(self, query: str) -> str:
         """快速问答：先走知识源检索，再喂 LLM 组织语言"""
+        query, injection_reasons = strip_injection(query)
         retrieved = await self.knowledge.retrieve(
             query,
             user_id=self.user_id,
@@ -557,12 +578,22 @@ class AgentService:
         if not retrieved.graph_nodes and not retrieved.chunks:
             return "抱歉，我在当前知识范围内没有找到相关内容。请尝试换个关键词，或检查是否选中了正确的书籍。"
 
+        system_content = SYSTEM_PROMPT
+        if injection_reasons:
+            logger.warning(f"检测到疑似提示词注入：{injection_reasons}")
+            system_content += system_guard_note(injection_reasons)
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_content},
             {"role": "user", "content": f"问题: {query}\n\n检索到的上下文:\n{ctx}"}
         ]
         resp = await self.llm.chat(messages, temperature=0.6)
-        return resp["choices"][0]["message"]["content"]
+        text = resp["choices"][0]["message"]["content"] or ""
+        if injection_reasons:
+            text = injection_notice(injection_reasons) + text
+        risks = detect_high_risk_code(text)
+        if risks:
+            text += code_risk_notice(risks)
+        return text
 
 
 def get_agent(

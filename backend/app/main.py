@@ -5,6 +5,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -55,6 +56,9 @@ app.add_middleware(
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(MetricsMiddleware)
 
+# 传输压缩：JS/CSS/JSON 体积可降到 1/3 左右，低带宽环境首屏明显更快
+app.add_middleware(GZipMiddleware, minimum_size=800)
+
 # 注册路由
 for r in routers_list:
     app.include_router(r)
@@ -76,13 +80,17 @@ else:
 
 
 @app.middleware("http")
-async def no_cache_static(request, call_next):
-    """静态资源走协商缓存：改了 js/css 立刻生效，未改动时仍返回 304
+async def static_cache_policy(request, call_next):
+    """静态资源缓存策略：第三方依赖长缓存，应用代码协商缓存
 
-    避免浏览器缓存旧版 ES Module 导致「改了代码但页面还是旧行为 / 报函数未定义」。
+    - /static/vendor/*：版本稳定，缓存 7 天并允许复用，避免每次访问重复下载约 1.6 MB；
+    - 其余 /static（HTML / 业务 JS / CSS）：no-cache 协商，改完刷新即生效，避免读到旧模块。
     """
     resp = await call_next(request)
-    if request.url.path.startswith("/static"):
+    path = request.url.path
+    if path.startswith("/static/vendor/"):
+        resp.headers["Cache-Control"] = "public, max-age=604800"
+    elif path.startswith("/static"):
         resp.headers["Cache-Control"] = "no-cache"
     return resp
 

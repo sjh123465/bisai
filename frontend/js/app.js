@@ -90,7 +90,9 @@ import './features/voice.js';
   // ---------- 认证：全局 fetch 拦截 ----------
   const _origFetch = window.fetch.bind(window);
   window.fetch = async function(input, init = {}) {
-    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const url = typeof input === 'string'
+      ? input
+      : (input instanceof URL ? input.href : (input && input.url) || '');
     const isApi = url.startsWith('/api') || url.startsWith(API);
     if (isApi) {
       const authHeaders = {};

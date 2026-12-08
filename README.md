@@ -14,7 +14,7 @@
 
 ## ✨ 这一版改了什么
 
-相对于旧版，v2 做了四个关键调整：
+相对于旧版，v2 做了七个关键调整：
 
 | 变化 | 说明 |
 |---|---|
@@ -22,6 +22,9 @@
 | 🏠 **个人练习本地化** | 日常练习的 BKT、错题本、答题历史、个性化题目全部存在浏览器 localStorage，教师接口读不到 |
 | 🏫 **班级统一作业** | 教师可拥有多个班级，通过邀请码加入学生，一次把同一份作业发布给一个或多个班；学生提交一次，服务端判分 |
 | 🧾 **判题方案化** | 出题时 LLM 同时生成一份可执行的 `grading_plan`；之后判分不调用 LLM，按方案确定性执行，无服务端 Key 也能批改 |
+| 📚 **知识源可插拔 + 我的书架** | 内置课程与用户上传电子书实现同一套 `KnowledgeSource` 协议，可混合检索、也可只用书架；新增 Obsidian / Notion 等语料只需注册插件，不改 Agent 与前端 |
+| ⚡ **推理引擎轻量化** | 向量推理从 sentence-transformers + torch 换成 **FastEmbed + ONNX Runtime**，去掉 torch 依赖，模型加载约 0.1 秒，常驻内存约 293 MB |
+| 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip + 分级缓存、MCP 工具服务、前端 `checkJs` 类型校验（0 错误）、34 条检索评测集 |
 
 > 详细插件开发约定见 [PLUGIN_DEV.md](PLUGIN_DEV.md)。
 
@@ -36,6 +39,9 @@
 - **Agent 错误自恢复**：工具调用失败自动重试一次；仍失败则降级为 LLM 直接推理作答，并在回答前明确提示「工具暂时不可用」，不会直接抛错给用户。
 - **代码分析**：Python AST 检测嵌套循环、递归、死循环、复杂度启发式；pycodestyle 风格检查。
 - **安全执行**：subprocess 沙箱 + 危险模块黑名单 + 超时；可选 Docker 模式（当前镜像未内置 docker CLI，默认 subprocess）。
+- **内容安全**：输入侧识别并剥离提示词注入（忽略指令、索取系统提示词、越狱模板），输出侧对系统命令、递归删除、反弹连接等高风险代码附加风险提示；全部规则本地执行，不依赖外部审核服务。
+- **MCP 工具服务**：除内置 Function Calling 外，另提供 stdio MCP Server（`initialize` / `tools/list` / `tools/call`），把知识检索、AST 分析、沙箱执行、学习路径四个能力暴露给支持 MCP 的客户端。
+- **检索评测**：34 条人工标注问题（问题 → 期望知识节点），`python scripts/eval_retrieval.py` 输出 Recall@5 与 MRR，本地链路实测 Recall@5 94.1% / MRR 0.836。
 - **个人学情**：本地 BKT 掌握度、错题本、今日统计、近 7 天曲线、图谱 hover 联动；可打开「个人学情档案」逐知识点查看掌握度 / 趋势 / 来源 / 错题，并调用自己的 LLM 生成整体或单知识点分析；对话与最近一份 AI 分析也会在本地保存，刷新后可恢复；支持导出 / 导入 / 清空。
 - **统一作业**：教师多班级、邀请码、作业快照、学生一次提交、服务端确定性判分、教师看板。
 - **判题方案**：选择题答案键、编程题测试用例、AST 规则、关键词规则、PEP8 规则等；按规则权重聚合。
@@ -144,7 +150,35 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前测试集 **90 项**。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **105 项**。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+
+### 前端类型检查（可选，需要 Node.js）
+
+```bash
+npx -y -p typescript@5.6.3 tsc -p frontend/jsconfig.json
+```
+
+前端保持零构建，但通过 `jsconfig.json` 的 `checkJs` + JSDoc 做静态类型校验，当前 **0 错误**；
+`frontend/types/globals.d.ts` 补充了 vendor 全局库与 DOM 控件的类型声明。
+
+### 检索质量评测
+
+```bash
+cd backend
+python scripts/eval_retrieval.py
+```
+
+34 条人工标注问题，输出 Recall@5 与 MRR（本地 bge-small + 规则重排，不需要任何 API Key）。
+
+### MCP 工具服务（可选）
+
+```bash
+cd backend
+python scripts/mcp_server.py
+```
+
+进程通过 stdin/stdout 收发 JSON-RPC（协议 `2024-11-05`），由 MCP 客户端拉起；
+在客户端中配置 `command: python`、`args: ["scripts/mcp_server.py"]`、`cwd: backend` 即可。
 
 ### Docker（可选）
 
@@ -406,7 +440,7 @@ X-LLM-Model: <可选，覆盖预设模型>
 |---|---|
 | 后端风格 | PEP 8，行宽上限 120，配置见 [`backend/setup.cfg`](backend/setup.cfg) |
 | 后端检查 | `cd backend && python -m pycodestyle app tests` —— 当前 **0 告警** |
-| 类型与注释 | Python 关键函数带类型标注 + 中文 docstring；前端 ES Modules + JSDoc |
+| 类型与注释 | Python 关键函数带类型标注 + 中文 docstring；前端 ES Modules + JSDoc，`jsconfig.json` 开启 `checkJs`，`tsc` 当前 0 错误 |
 | 分层结构 | `app/{agents,core,routers,services,plugins}`，路由 / 服务 / 插件职责分离 |
 | 提交信息 | 采用 `feat:` / `fix:` / `docs:` / `refactor:` 前缀，附带中文说明 |
 | 敏感信息 | `.env` 已加入 `.gitignore`，仓库只保留 `.env.example` 模板 |
@@ -420,13 +454,14 @@ cd backend
 python -m pytest tests -v
 ```
 
+当前共 **105 个用例，全部通过**（约 19 秒）。
+
 覆盖：
 
 - API / 权限 / 教师注册限制 / 个人路由移除
 - Agent 对话组装 / 最终回答路径 / 历史窗口
 - 班级作业 / 作业重做 / 作业看板
 - 判题方案 / 题目变体 / 个人学情分析 Prompt
-- 扫描版 PDF 的 OCR 回退（页级识别与文字合并）
 - AST 分析
 - BKT 边界与错题本单次扣分
 - 沙箱执行 / 危险模块 / 超时
@@ -434,6 +469,13 @@ python -m pytest tests -v
 - 限流
 - 判题方案确定性判分（选择、编程、死循环、默认方案、公开题隐藏答案）
 - 班级作业完整流程（建班 → 加入 → 发布 → 提交一次 → 教师看板 → 答案不泄露）
+- 电子书解析（PDF / Word / TXT / Markdown / EPUB 切片与元数据）
+- 扫描版 PDF 的 OCR 回退（页级识别与文字合并）
+- 书架接口（上传、列表、删除、按用户隔离、owner 校验）
+- Embedding（FastEmbed 维度、小写归一化、三级回退、向量库元数据校验）
+- 知识源路由（内置 / 书架 / 组合检索与去重）
+- 图谱检索与重排序
+- 内容安全（提示词注入检测与剥离、高风险代码提示）
 
 ---
 
@@ -451,25 +493,25 @@ python -m pytest tests -v
 
 ## 团队信息
 
-> 以下为占位内容，提交前请替换为真实信息。
+> 院校、指导教师、联系方式等信息请按实际情况补全；成员与分工依据仓库 Git 提交记录整理。
 
 | 项目 | 内容 |
 |---|---|
-| **队伍名称** | `<!-- 队伍名称 -->` |
-| **参赛赛项** | 传智杯 · `<!-- 参赛组别/赛道 -->` |
-| **所属院校** | `<!-- 学校 / 学院 -->` |
-| **指导教师** | `<!-- 指导教师姓名 -->` |
-| **队长** | `<!-- 姓名 -->` |
-| **队员** | `<!-- 姓名 -->`、`<!-- 姓名 -->` |
-| **联系方式** | `<!-- 邮箱 / 手机（可选） -->` |
+| **队伍名称** | `打饭不被插队` |
+| **参赛赛项** | 传智杯 · AI WEB网页开发挑战赛 B组 |
+| **所属院校** | `四川师范大学 计算机科学学院` |
+| **队长** | 侍家豪（2106594401@qq.com） |
+| **队员** | 杨文才 |
+| **联系方式** | 2106594401@qq.com |
 
 ### 成员分工
 
-| 成员 | 负责模块 |
-|---|---|
-| `<!-- 姓名 -->` | `<!-- 例：后端 Agent / GraphRAG / 判题插件 -->` |
-| `<!-- 姓名 -->` | `<!-- 例：前端 ES Modules / 交互设计 -->` |
-| `<!-- 姓名 -->` | `<!-- 例：知识图谱构建 / 测试与文档 -->` |
+| 成员 | 提交量 | 负责模块 |
+|---|---|---|
+|侍家豪（队长） | 44 次提交，+12,885 / −2,872 | **Agent 与检索链路**：多轮工具调度（最多 3 轮）与 SSE 思考可视化、工具失败自恢复、GraphRAG 检索与 Reranker、Embedding 三级回退、知识图谱扩充与图谱交互、BKT 接口与学情曲线；**前端工程化**：ES Modules 拆分 + JSDoc、vendor 本地化、语音提问、响应式适配、渐进式披露按钮；**工程规范**：PEP 8 全量整改、setup.cfg、README 与文档 |
+|杨文才 | 4 次提交，+12,728 / −2,528 | **教学业务**：班级作业（建班 / 邀请码 / 作业快照 / 一次提交 / 教师看板 / 人工覆盖）、插件化判题体系（GradingPlan 冻结 + 9 类评分项）、个人学情档案；**知识库扩展**：电子书上传播析（PDF / Word / TXT / Markdown / EPUB）、书架服务、知识源插件化架构；**基础设施**：FastEmbed + ONNX 迁移、整体 UI 重构（theme.css）、前后端联调 |
+
+> 两人提交量接近，分工按模块划分；合并提交中包含跨模块联调内容，因此单个提交可能同时影响前后端。
 
 ---
 
