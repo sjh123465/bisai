@@ -14,7 +14,7 @@
 
 ## ✨ 这一版改了什么
 
-相对于旧版，v2 做了七个关键调整：
+相对于旧版，v2 做了八个关键调整：
 
 | 变化 | 说明 |
 |---|---|
@@ -25,6 +25,7 @@
 | 📚 **知识源可插拔 + 我的书架** | 内置课程与用户上传电子书实现同一套 `KnowledgeSource` 协议，可混合检索、也可只用书架；新增 Obsidian / Notion 等语料只需注册插件，不改 Agent 与前端 |
 | ⚡ **推理引擎轻量化** | 向量推理从 sentence-transformers + torch 换成 **FastEmbed + ONNX Runtime**，去掉 torch 依赖，模型加载约 0.1 秒，常驻内存约 293 MB |
 | 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip + 分级缓存、MCP 工具服务、前端 `checkJs` 类型校验（0 错误）、34 条检索评测集 |
+| 🧩 **端侧 AI 与前端组件化** | 图谱页可选「端侧语义检索」（Transformers.js + ONNX Runtime Web，查询不出本机）；新增 `components` 组件层、IndexedDB 缓存、ESLint + Prettier 工具链 |
 
 > 详细插件开发约定见 [PLUGIN_DEV.md](PLUGIN_DEV.md)。
 
@@ -222,9 +223,10 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 代码调试：沙箱运行 + AST 分析 + 苏格拉底式引导
 - **出题练习**：Agent 调 `generate_practice_questions` 工具，按知识点/难度/题型生成选择/判断/编程题，引导学生逐题作答
 - 学习路径：读取请求中携带的**本地学情摘要**（不落服务端），结合图谱前置关系
-- 截图答疑：需智谱 GLM
+- 截图答疑：需智谱 GLM；识别结果里含代码时会出现「分析识别出的代码（AST）」按钮，一键送入静态分析
 - 语音提问：Chrome / Edge Web Speech API
 - 思考步骤条：SSE `status` 旁路事件，不进入正文
+- 设置页内置「隐私说明」，逐条列明数据存放位置、是否上送与清除方式
 
 ### 📚 知识库 · 我的书架
 
@@ -248,6 +250,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 86 节点 / 93 边，SVG 力导向
 - 缩放、拖拽、分类筛选、搜索定位
 - hover 展示本地掌握度、错题次数与前置关系
+- 可选「端侧语义检索」：浏览器内向量化并排序，查询不出本机；失败自动回退服务端
 
 ### 📊 学情
 
