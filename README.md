@@ -233,7 +233,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 学习路径：读取请求中携带的**本地学情摘要**（不落服务端），结合图谱前置关系
 - 截图答疑：需智谱 GLM；识别结果里含代码时会出现「分析识别出的代码（AST）」按钮，一键送入静态分析
 - 语音提问：Chrome / Edge Web Speech API
-- 思考步骤条：SSE `status` 旁路事件，不进入正文
+- 思考步骤条：SSE `status` 旁路事件，不进入正文；等待工具/模型超过 15 秒时发送心跳，避免反向代理按空闲超时掐断
 - 断流保护：连接提前中断时提示「回答中断」并给出「重试本次回答」按钮；回答完成后显示本轮用时（秒）
 - 设置页内置「隐私说明」，逐条列明数据存放位置、是否上送与清除方式
 
@@ -436,8 +436,10 @@ X-LLM-Model: <可选，覆盖预设模型>
 
 | 文件 | 说明 |
 |---|---|
-| `backend/data/users.json` | 用户（PBKDF2 哈希）；首次启动创建演示账号 |
+| `backend/data/users.json` | 用户（PBKDF2 哈希）；原子写 + 文件锁，首次启动创建演示账号 |
 | `backend/data/classroom.json` | 班级 / 作业 / 提交；原子写 + `.bak`，单进程 RLock |
+| `backend/data/bkt_data.json` | BKT 掌握度与答题历史；原子写 + 文件锁 |
+| `backend/data/wrong_book.json` | 错题本；原子写 + 文件锁 |
 | `backend/data/knowledge_graph.json` | 86 节点 / 93 边种子（数据结构 / 算法 / 操作系统 / 网络 / 数据库） |
 | `backend/data/chroma/` | 内置向量库（bge-small-zh-v1.5，512 维，14 条教材片段）+ 用户书架向量 |
 | `backend/data/books/` | 用户上传的原始电子书、切片 JSON 与书架索引 `index.json`（按用户目录隔离） |
