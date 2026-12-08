@@ -24,7 +24,7 @@
 | 🧾 **判题方案化** | 出题时 LLM 同时生成一份可执行的 `grading_plan`；之后判分不调用 LLM，按方案确定性执行，无服务端 Key 也能批改 |
 | 📚 **知识源可插拔 + 我的书架** | 内置课程与用户上传电子书实现同一套 `KnowledgeSource` 协议，可混合检索、也可只用书架；新增 Obsidian / Notion 等语料只需注册插件，不改 Agent 与前端 |
 | ⚡ **推理引擎轻量化** | 向量推理从 sentence-transformers + torch 换成 **FastEmbed + ONNX Runtime**，去掉 torch 依赖，模型加载约 0.1 秒，常驻内存约 293 MB |
-| 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip + 分级缓存、MCP 工具服务、前端 `checkJs` 类型校验（0 错误）、34 条检索评测集 |
+| 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip（SSE 不压缩）+ 分级缓存、MCP 工具服务、前端 `checkJs` 类型校验（0 错误）、34 条检索评测集 |
 | 🧩 **端侧 AI 与前端组件化** | 图谱页可选「端侧语义检索」（Transformers.js + ONNX Runtime Web，查询不出本机）；新增 `components` 组件层、IndexedDB 缓存、ESLint + Prettier 工具链 |
 
 > 详细插件开发约定见 [PLUGIN_DEV.md](PLUGIN_DEV.md)。
@@ -153,7 +153,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前测试集 **105 项**。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **112 项**。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -372,7 +372,7 @@ X-LLM-Model: <可选，覆盖预设模型>
 
 ## 配置说明
 
-`backend/.env` 只保存服务端运行配置（沙箱、数据目录、限流、签名密钥）。
+`backend/.env` 只保存服务端运行配置（沙箱、数据目录、限流、CORS 来源、签名密钥）。
 **模型 Key 不再写入 `.env`。**
 
 | 变量 | 默认值 | 说明 |
@@ -466,7 +466,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **105 个用例，全部通过**（约 19 秒）。
+当前共 **112 个用例，全部通过**（约 17 秒）。
 
 覆盖：
 
@@ -486,8 +486,10 @@ python -m pytest tests -v
 - 书架接口（上传、列表、删除、按用户隔离、owner 校验）
 - Embedding（FastEmbed 维度、小写归一化、三级回退、向量库元数据校验）
 - 知识源路由（内置 / 书架 / 组合检索与去重）
-- 图谱检索与重排序
+- 图谱检索与重排序（别名命中、「X的Y」消歧、对比问句多实体召回）
 - 内容安全（提示词注入检测与剥离、高风险代码提示）
+- GZip 与 SSE 流式兼容（`text/event-stream` 不压缩，普通 JSON 仍压缩）
+- CORS 通配来源不与 credentials 混用
 
 ---
 
