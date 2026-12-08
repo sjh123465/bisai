@@ -16,9 +16,10 @@ import './features/classroom.js';
 import './features/profile.js';
 import { loadGraph } from './features/graph.js';
 import { loadTeacher } from './features/analytics.js';
-import { loadExamConcepts, quickExam } from './features/exam.js';
+import { loadExamConcepts } from './features/exam.js';
 // 语音模块只注册 window.toggleVoiceInput（由 HTML 内联 onclick 调用），无需命名导入
 import './features/voice.js';
+import { showToast } from './components/ui.js';
 
   marked.setOptions({
     breaks: true,
@@ -529,7 +530,7 @@ import './features/voice.js';
 
   async function runCode() {
     const code = document.getElementById('code-input').value;
-    if (!code.trim()) return alert('请先输入代码');
+    if (!code.trim()) return showToast('请先输入代码', 'info');
     const out = document.getElementById('code-output');
     out.classList.remove('hidden');
     out.textContent = '沙箱执行中...';
@@ -547,7 +548,7 @@ import './features/voice.js';
 
   async function analyzeCode() {
     const code = document.getElementById('code-input').value;
-    if (!code.trim()) return alert('请先输入代码');
+    if (!code.trim()) return showToast('请先输入代码', 'info');
     const out = document.getElementById('code-output');
     out.classList.remove('hidden');
     out.textContent = 'AST 分析中...';
@@ -562,6 +563,49 @@ import './features/voice.js';
   }
 
   // ==================== 多模态截图提问 ====================
+  /** 从多模态回答中提取第一段代码（优先 ``` 围栏，其次连续缩进行） */
+  function _extractCode(text) {
+    if (!text) return '';
+    const fenced = text.match(/```(?:python|py)?\s*\n([\s\S]*?)```/i);
+    if (fenced) return fenced[1].trim();
+    const lines = text.split('\n').filter((l) =>
+      /^\s{2,}/.test(l) || /^\s*(def|class|for|while|if|import|from|print\()/.test(l));
+    return lines.length >= 3 ? lines.join('\n').trim() : '';
+  }
+
+  /** 识别到代码时，提供「一键 AST 分析」入口，避免学生再手动复制 */
+  function _offerCodeAnalysis(wrap, answer) {
+    const code = _extractCode(answer);
+    if (!code) return;
+    const bubble = wrap.querySelector('.prose-cm');
+    if (!bubble) return;
+    const bar = document.createElement('div');
+    bar.className = 'mt-2';
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-ghost btn-sm';
+    btn.textContent = '分析识别出的代码（AST）';
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = '分析中...';
+      try {
+        const resp = await fetch(API + '/code/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code }),
+        });
+        const data = await resp.json();
+        addMessage('assistant', data.text || '分析失败', false, _formatChatTime(new Date().toISOString()));
+      } catch (e) {
+        showToast('AST 分析失败：' + e.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '分析识别出的代码（AST）';
+      }
+    });
+    bar.appendChild(btn);
+    bubble.appendChild(bar);
+  }
+
   async function uploadImage(event) {
     const file = event.target.files[0];
     if (!file) return;
@@ -590,6 +634,7 @@ import './features/voice.js';
         }).then(r => r.json());
         if (res.ok) {
           updateMessage(aiWrap, res.answer, false);
+          _offerCodeAnalysis(aiWrap, res.answer);
           chatHistory.push({ role: 'user', content: userLabel });
           chatHistory.push({ role: 'assistant', content: res.answer || '' });
           appendChatTurn(userLabel, res.answer || '', userTime, new Date().toISOString());

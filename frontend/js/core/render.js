@@ -2,7 +2,6 @@
  * @file Markdown 渲染 / XSS 消毒 / 代码高亮 / 消息气泡
  * @module core/render
  */
-import { API } from './env.js';
 
   // ---------- 消息渲染增强（工具徽章 + 图谱节点卡片） ----------
   // 代码语言名映射（短名 → 展示名）

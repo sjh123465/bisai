@@ -1823,6 +1823,23 @@ html.profile-modal-open body { overflow: hidden; }
 }
 .books-privacy { margin-top: 12px; line-height: 1.6; }
 
+/* 骨架屏：加载中占位，避免内容区先空后跳 */
+.skeleton-wrap { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.skeleton-row {
+  height: 16px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(221,213,198,.35) 25%, rgba(221,213,198,.65) 37%, rgba(221,213,198,.35) 63%);
+  background-size: 400% 100%;
+  animation: skeleton-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-row { animation: none; }
+}
+
 @media (max-width: 640px) {
   .books-scope-row { align-items: flex-start; }
   .book-item { flex-wrap: wrap; }

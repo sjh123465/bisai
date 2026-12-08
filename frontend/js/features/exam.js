@@ -4,6 +4,7 @@
  */
 import { API } from '../core/env.js';
 import { mdSafe, escapeHtml } from '../core/render.js';
+import { showToast } from '../components/ui.js';
 import {
   getRetryQuestions,
   recordAnswer as recordLocalAnswer,
@@ -452,7 +453,7 @@ import {
    */
   async function gradeQuestion(btn) {
     const code = document.getElementById('exam-student-code').value.trim();
-    if (!code) { alert('请先写代码'); return; }
+    if (!code) { showToast('请先写代码', 'info'); return; }
     if (!currentQuestion) return;
     if (!btn) btn = document.getElementById('btn-grade-question');
     const oldText = btn.textContent;

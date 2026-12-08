@@ -22,3 +22,6 @@ Thumbs.db
 
 # 日志
 *.log
+
+# Node 工具链（仅用于 ESLint / Prettier / 类型检查，运行时不依赖）
+node_modules/

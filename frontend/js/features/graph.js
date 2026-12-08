@@ -5,6 +5,8 @@
 import { API } from '../core/env.js';
 import { escapeHtml, jsStr } from '../core/render.js';
 import { getMastery, getWrongCounts } from '../core/localStore.js';
+import { getCache, setCache } from '../core/idb.js';
+import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/localAi.js';
 
   // ---------- 知识图谱可视化（力导向布局） ----------
   let graphData = null;
@@ -29,19 +31,45 @@ import { getMastery, getWrongCounts } from '../core/localStore.js';
   async function loadGraph() {
     const statsEl = document.getElementById('graph-stats');
     const loader = document.getElementById('graph-loader');
-    const svg = document.getElementById('graph-svg');
     statsEl.textContent = '加载中...';
-    // 显示 loader
     loader.classList.remove('hidden');
+    let painted = false;
+
+    // 先用 IndexedDB 缓存秒开，再拉最新数据校正
+    try {
+      const cached = await getCache('knowledge_graph');
+      if (cached && Array.isArray(cached.nodes) && cached.nodes.length) {
+        graphData = cached;
+        statsEl.textContent = `共 ${cached.nodes.length} 节点 · ${cached.edges.length} 边（本地缓存）`;
+        loadGraphMeta();
+        rebuildPrereq();
+        renderGraph(cached);
+        painted = true;
+        loader.classList.add('hidden');
+      }
+    } catch (e) {
+      console.warn('[graph] 本地缓存读取失败', e);
+    }
+
     try {
       const resp = await fetch(API + '/knowledge/graph');
-      graphData = await resp.json();
-      statsEl.textContent = `共 ${graphData.nodes.length} 节点 · ${graphData.edges.length} 边`;
-      loadGraphMeta();
-      rebuildPrereq();
-      renderGraph(graphData);
-    } catch(e) { statsEl.textContent = '加载失败: ' + e.message; }
-    finally {
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const fresh = await resp.json();
+      const changed = !painted
+        || !graphData
+        || fresh.nodes.length !== graphData.nodes.length
+        || fresh.edges.length !== graphData.edges.length;
+      graphData = fresh;
+      statsEl.textContent = `共 ${fresh.nodes.length} 节点 · ${fresh.edges.length} 边`;
+      if (changed) {
+        loadGraphMeta();
+        rebuildPrereq();
+        renderGraph(fresh);
+      }
+      setCache('knowledge_graph', fresh).catch(() => {});
+    } catch (e) {
+      if (!painted) statsEl.textContent = '加载失败: ' + e.message;
+    } finally {
       loader.classList.add('hidden');
     }
   }
@@ -357,7 +385,7 @@ import { getMastery, getWrongCounts } from '../core/localStore.js';
   }
 
   function applyGraphFilter() {
-    for (const [id, els] of Object.entries(graphNodeEls)) {
+    for (const els of Object.values(graphNodeEls)) {
       const hidden = graphHiddenCats.has(els.category);
       const disp = hidden ? 'none' : '';
       if (els.circle) els.circle.style.display = disp;
@@ -449,35 +477,82 @@ import { getMastery, getWrongCounts } from '../core/localStore.js';
     if (tip) tip.classList.add('hidden');
   }
 
+  // ---------- 端侧语义检索（可选） ----------
+  let _localSemanticOn = localStorage.getItem('cm_local_semantic') === '1';
+
+  function _localStatus(text) {
+    const el = document.getElementById('local-semantic-status');
+    if (!el) return;
+    if (!text) { el.classList.add('hidden'); return; }
+    el.textContent = text;
+    el.classList.remove('hidden');
+  }
+
+  function toggleLocalSemantic(on) {
+    _localSemanticOn = !!on;
+    localStorage.setItem('cm_local_semantic', on ? '1' : '0');
+    if (!on) { _localStatus(''); return; }
+    if (!isLocalAiSupported()) {
+      _localStatus('当前浏览器不支持 WebAssembly，已回退服务端检索');
+      return;
+    }
+    _localStatus('已开启：首次搜索会下载端侧模型（约 25 MB）');
+  }
+
+  function _renderSearchResults(nodes, q, meta) {
+    const box = document.getElementById('search-results');
+    if (!box) return;
+    if (!nodes.length) {
+      box.innerHTML = '<div class="text-xs text-slate-500 p-2">未找到匹配节点</div>';
+      box.classList.remove('hidden');
+      return;
+    }
+    const catLabel = {chapter:'章节', structure:'数据结构', algorithm:'算法', operation:'操作', paradigm:'范式', concept:'概念'};
+    box.innerHTML = nodes.map(n => {
+      const name = n.name || n.id;
+      const ask = name + '是什么？';
+      const badge = meta ? `<span class="text-[10px] text-accent">${meta(n)}</span>` : `<span class="text-slate-500 text-[10px]">${escapeHtml(catLabel[n.category]||n.category||'')}</span>`;
+      return `
+        <div class="search-result group" onclick="sendQuick(${jsStr(ask)})">
+          <span class="legend-swatch flex-shrink-0" style="background:${categoryColors[n.category]||'#6B665E'}"></span>
+          <span class="flex-1 truncate">${highlightMatch(name, q)}</span>
+          ${badge}
+          <button onclick="event.stopPropagation();focusGraphNode(${jsStr(n.id)})" title="在图谱中定位"
+            class="opacity-0 group-hover:opacity-100 transition p-1 text-slate-400 hover:text-accent"><svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-target"></use></svg></button>
+          <button onclick="event.stopPropagation();sendQuick(${jsStr(ask)})" title="向 AI 提问"
+            class="opacity-0 group-hover:opacity-100 transition p-1 text-slate-400 hover:text-accent"><svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-chat"></use></svg></button>
+        </div>`;
+    }).join('');
+    box.classList.remove('hidden');
+  }
+
   // ---------- 图谱快速搜索 ----------
   async function graphQuickSearch(focusOnly) {
     const q = document.getElementById('quick-search').value.trim();
     const box = document.getElementById('search-results');
     if (!q) { box.classList.add('hidden'); return; }
+
+    // 端侧模式：浏览器内向量检索；任何失败都回退到服务端，不阻塞用户
+    if (_localSemanticOn && graphData && Array.isArray(graphData.nodes)) {
+      try {
+        const nodes = await searchNodesLocally(graphData.nodes, q, 8, _localStatus);
+        _localStatus('端侧检索完成（本地模型，未上传查询）');
+        _renderSearchResults(nodes, q, (n) => `相似 ${(n.score * 100).toFixed(0)}%`);
+        if (focusOnly && nodes.length === 1) focusGraphNode(nodes[0].id);
+        return;
+      } catch (e) {
+        _localStatus('端侧模型不可用，已回退服务端检索：' + (e.message || e));
+      }
+    }
+
     try {
       const resp = await fetch(API + '/knowledge/search?query=' + encodeURIComponent(q) + '&top_k=8');
       const nodes = await resp.json();
-      if (!nodes.length) { box.innerHTML = '<div class="text-xs text-slate-500 p-2">未找到匹配节点</div>'; box.classList.remove('hidden'); return; }
-      const catLabel = {chapter:'章节', structure:'数据结构', algorithm:'算法', operation:'操作', paradigm:'范式', concept:'概念'};
-      box.innerHTML = nodes.map(n => {
-        const name = n.name || n.id;
-        const ask = name + '是什么？';
-        return `
-        <div class="search-result group" onclick="sendQuick(${jsStr(ask)})">
-          <span class="legend-swatch flex-shrink-0" style="background:${categoryColors[n.category]||'#6B665E'}"></span>
-          <span class="flex-1 truncate">${highlightMatch(name, q)}</span>
-          <span class="text-slate-500 text-[10px]">${escapeHtml(catLabel[n.category]||n.category||'')}</span>
-          <button onclick="event.stopPropagation();focusGraphNode(${jsStr(n.id)})" title="在图谱中定位"
-            class="opacity-0 group-hover:opacity-100 transition p-1 text-slate-400 hover:text-accent"><svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-target"></use></svg></button>
-          <button onclick="event.stopPropagation();sendQuick(${jsStr(ask)})" title="向 AI 提问"
-            class="opacity-0 group-hover:opacity-100 transition p-1 text-slate-400 hover:text-accent"><svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-chat"></use></svg></button>
-        </div>
-      `;
-      }).join('');
-      box.classList.remove('hidden');
-      // 如果是回车搜索 + 只有 1 条结果 → 直接在图谱中定位
+      _renderSearchResults(nodes, q);
       if (focusOnly && nodes.length === 1) focusGraphNode(nodes[0].id);
-    } catch(e) {}
+    } catch (e) {
+      _localStatus('检索失败：' + (e.message || e));
+    }
   }
 
   // 高亮搜索匹配字符（大小写不敏感）；先转义再高亮，避免节点名/查询词注入 HTML
@@ -529,5 +604,5 @@ import { getMastery, getWrongCounts } from '../core/localStore.js';
   }
 
 // 导出 + 供 HTML 内联 onclick 使用
-export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter };
-Object.assign(window, { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, hideGraphTooltip });
+export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, toggleLocalSemantic };
+Object.assign(window, { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, hideGraphTooltip, toggleLocalSemantic });

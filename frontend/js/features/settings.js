@@ -16,6 +16,7 @@ import {
 import { exportProfile, importProfile, clearProfile } from '../core/localStore.js';
 import { clearLatestAnalysis } from '../core/analysisStore.js';
 import { escapeHtml } from '../core/render.js';
+import { openModal, closeModal } from '../components/ui.js';
 
 let _providersLoaded = false;
 
@@ -219,9 +220,20 @@ function clearLocalData() {
   window.refreshProgressCurve?.();
 }
 
+/** 打开隐私说明（数据去向清单） */
+function openPrivacy() {
+  openModal('privacy-modal');
+}
+
+function closePrivacy() {
+  closeModal('privacy-modal');
+}
+
 export {
   openSettings,
   closeSettings,
+  openPrivacy,
+  closePrivacy,
   saveSettingsFromForm,
   testLLMSettings,
   clearSettings,
@@ -235,6 +247,8 @@ export {
 Object.assign(window, {
   openSettings,
   closeSettings,
+  openPrivacy,
+  closePrivacy,
   saveSettingsFromForm,
   testLLMSettings,
   clearSettings,

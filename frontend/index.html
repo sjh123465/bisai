@@ -644,6 +644,12 @@
           <svg class="cm-icon" aria-hidden="true"><use href="#i-search"></use></svg>
         </button>
       </div>
+      <label class="flex items-center gap-2 text-[11px] text-slate-500 mt-2 cursor-pointer"
+             title="在浏览器内运行向量模型：首次需下载约 25 MB，之后缓存可离线使用；失败自动回退服务端检索">
+        <input id="local-semantic-toggle" type="checkbox" onchange="toggleLocalSemantic(this.checked)">
+        端侧语义检索（实验，Transformers.js + WebGPU/WASM）
+      </label>
+      <p id="local-semantic-status" class="footnote mt-1 hidden"></p>
       <div id="search-results" class="mt-2 space-y-1 max-h-48 overflow-auto hidden"></div>
     </div>
 
@@ -668,7 +674,7 @@
 </main>
 
 <!-- ============ JS ============ -->
-<script type="module" src="./js/app.js?v=10"></script>
+<script type="module" src="./js/app.js?v=11"></script>
 
 <!-- ============ 个人学情档案 ============ -->
 <div id="profile-detail-modal" class="modal-overlay hidden" style="z-index:115" onclick="if(event.target===this)closeProfileDetail()">
@@ -770,6 +776,44 @@
       </div>
     </div>
     <p class="footnote mt-4">提示：DeepSeek 不支持图片理解；截图答疑请选择智谱 GLM。未配置 Key 时仍可做老师布置的作业。</p>
+    <button onclick="openPrivacy()" class="btn btn-ghost btn-sm mt-2">隐私说明：你的数据存在哪里</button>
+  </div>
+</div>
+
+<!-- ============ 隐私说明弹窗 ============ -->
+<div id="privacy-modal" class="modal-overlay hidden" style="z-index:130" onclick="if(event.target===this)closePrivacy()">
+  <div class="modal-panel modal-md">
+    <div class="modal-head">
+      <div>
+        <h2 class="modal-title">隐私说明</h2>
+        <p class="modal-sub">数据尽量留在浏览器；服务端不保存对话与密钥。</p>
+      </div>
+      <button onclick="closePrivacy()" class="modal-close" aria-label="关闭">
+        <svg class="cm-icon cm-icon-lg" aria-hidden="true"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="space-y-3 text-sm">
+      <div>
+        <h3 class="font-medium mb-1">只存在浏览器</h3>
+        <p class="footnote">模型 API Key（默认仅当前标签页）、对话历史、BKT 掌握度、错题本、答题记录、AI 学情分析缓存。清除浏览器数据或换设备会丢失，可先导出。</p>
+      </div>
+      <div>
+        <h3 class="font-medium mb-1">随单次请求发送，不落盘</h3>
+        <p class="footnote">Key 只放在请求头里转发给模型服务，服务端不写库、不写日志；个性化时随请求携带一份简要学情摘要，回答完即丢弃。</p>
+      </div>
+      <div>
+        <h3 class="font-medium mb-1">保存在服务端</h3>
+        <p class="footnote">账号密码哈希、班级与作业提交、你上传的电子书（仅本人可检索）、知识图谱与向量库。删除书籍会同步清理其向量。</p>
+      </div>
+      <div>
+        <h3 class="font-medium mb-1">不使用追踪</h3>
+        <p class="footnote">没有第三方统计、埋点或广告 SDK；前端不会向外部域发起默认请求。代码在服务端沙箱中执行，执行完即删除临时文件。</p>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button onclick="openSettings()" class="btn btn-ghost btn-sm">返回设置</button>
+      <button onclick="closePrivacy()" class="btn btn-primary btn-sm">我知道了</button>
+    </div>
   </div>
 </div>
 

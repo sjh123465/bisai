@@ -6,6 +6,7 @@
  * 本模块只操作 UI 与 localStorage，检索逻辑由后端 KnowledgeRouter 完成。
  */
 import { escapeHtml } from '../core/render.js';
+import { showSkeleton } from '../components/ui.js';
 import {
   getKnowledgeScope,
   saveKnowledgeScope,
@@ -216,6 +217,7 @@ export async function refreshBooks({ silent = false } = {}) {
     return;
   }
   try {
+    if (!silent) showSkeleton(document.getElementById('book-list'), 3);
     const resp = await fetch('/api/books');
     if (resp.status === 401) {
       _books = [];

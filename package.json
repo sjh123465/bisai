@@ -1,0 +1,20 @@
+{
+  "name": "codementor-frontend",
+  "version": "2.1.0",
+  "private": true,
+  "description": "CodeMentor 前端工具链：类型检查、ESLint 与 Prettier（前端仍为零构建，运行时不依赖 Node.js）",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint frontend/js",
+    "lint:fix": "eslint frontend/js --fix",
+    "format": "prettier --write \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\" \"*.json\"",
+    "format:check": "prettier --check \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\"",
+    "typecheck": "tsc -p frontend/jsconfig.json"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "globals": "^15.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "^5.6.3"
+  }
+}

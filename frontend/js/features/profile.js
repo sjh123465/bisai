@@ -17,7 +17,6 @@ import { loadLatestAnalysis, saveLatestAnalysis, clearLatestAnalysis } from '../
 
 const SCOPE_LABEL = { all: '全部', personal: '个人练习', assignment: '班级作业' };
 const SOURCE_LABEL = { personal: '个人练习', assignment: '班级作业' };
-const SOURCE_TONE = { personal: 'tag', assignment: 'tag tag-accent' };
 
 const STATE = {
   scope: 'all',

@@ -47,6 +47,8 @@
 - **判题方案**：选择题答案键、编程题测试用例、AST 规则、关键词规则、PEP8 规则等；按规则权重聚合。
 - **多模态**：智谱 GLM-4V-Flash 截图答疑（需选择智谱 Key）。
 - **零构建前端**：ES Modules + 本地 vendor 依赖，断网可加载；语音提问、响应式布局、图谱缩放/筛选。
+- **端侧 AI（实验）**：图谱页可开启「端侧语义检索」，用 **Transformers.js + ONNX Runtime Web** 在浏览器内做向量化与余弦排序，查询不出本机；模型与 wasm 均本地托管，首次加载后离线可用，失败自动回退服务端检索。
+- **多模态 → 代码分析**：截图识别出的回答里若含代码，会出现「分析识别出的代码（AST）」按钮，一键送入 AST 分析，省去复制粘贴。
 
 ---
 
@@ -98,10 +100,10 @@
 ### 环境
 
 - **Python 3.11 / 3.12 / 3.13**（已在 3.13 验证；`chromadb` 需 >=1.5 才有 cp313 轮子，requirements 已适配）
-- 无需 Node.js（前端零构建；vendor 已本地化）
+- 无需 Node.js（前端零构建；vendor 已本地化；Node 仅用于可选的 ESLint / 类型检查）
 - Docker 可选
-- 磁盘预留 **约 720 MB**：完整后端 venv 约 620 MB（含 fastembed/onnxruntime/chromadb/OCR），bge-small 模型约 91 MB（无需 torch）
-- 网络：首次启动需下载 bge-small 模型；默认走 `HF_ENDPOINT=https://hf-mirror.com` 镜像
+- 磁盘预留 **约 740 MB**：完整后端 venv 约 620 MB（含 fastembed/onnxruntime/chromadb/OCR），bge-small 模型约 91 MB（无需 torch），前端 vendor 约 12 MB（含端侧 ONNX 运行时 9.6 MB）
+- 网络：首次启动需下载 bge-small 模型；默认走 `HF_ENDPOINT=https://hf-mirror.com` 镜像；端侧检索首次需下载约 25 MB 模型
 
 ### 源码运行
 
@@ -152,14 +154,18 @@ python -m pytest tests -v
 
 当前测试集 **105 项**。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
-### 前端类型检查（可选，需要 Node.js）
+### 前端工具链（可选，仅开发时需要 Node.js）
 
 ```bash
-npx -y -p typescript@5.6.3 tsc -p frontend/jsconfig.json
+npm install          # 只安装 ESLint / Prettier / TypeScript，运行时不依赖
+npm run lint         # ESLint：0 error
+npm run typecheck    # jsconfig checkJs：0 错误
+npm run format:check # Prettier：检查新增组件与 IndexedDB 模块
 ```
 
-前端保持零构建，但通过 `jsconfig.json` 的 `checkJs` + JSDoc 做静态类型校验，当前 **0 错误**；
-`frontend/types/globals.d.ts` 补充了 vendor 全局库与 DOM 控件的类型声明。
+前端仍为零构建：工具链只用于静态检查，浏览器直接加载 ES Modules。
+`frontend/types/globals.d.ts` 补充 vendor 全局库与 DOM 控件类型；
+`frontend/js/components/ui.js` 提供 toast / 模态框 / 骨架屏三个可复用单元。
 
 ### 检索质量评测
 
@@ -487,7 +493,37 @@ python -m pytest tests -v
 - Web 前端没有构建链，所有逻辑为原生 ES Modules；规模再大建议迁移到 Vue/React。
 - JSON 班级存储只支持单进程；并发量上来需迁移 SQLite/PostgreSQL。
 - 目前只支持 DeepSeek / 智谱两个 provider 预设；没有本地 Ollama 直连。
+- 端侧语义检索使用英文 MiniLM 模型（约 25 MB），对中文近义词的区分不如服务端 bge-small-zh；实测「红黑树」查询首位是「后序遍历」（相似 70%），因此默认关闭，仅作为端侧推理能力演示，可替换为中文模型。
 - 个人练习/作业接口的防滥用仍需根据部署场景继续加强。
+
+---
+
+## 数据与隐私
+
+本项目按“数据尽量留在浏览器、服务端不保存用户内容”的原则设计，符合参赛作品对用户数据保护的要求。
+
+| 数据 | 存放位置 | 是否上送服务端 | 清除方式 |
+|---|---|---|---|
+| 模型 API Key | 浏览器 sessionStorage（勾选“记住”才写 localStorage） | 仅随单次请求头转发，不落盘、不写日志 | 设置页「清除配置」或清理浏览器数据 |
+| 对话历史、学情分析结果 | 浏览器 localStorage | 否 | 设置页清空 / 浏览器清理 |
+| BKT 掌握度、错题本、答题记录 | 浏览器 localStorage | 否（仅以简要学情摘要随单次请求发送，不持久化） | 学情页「导出/清空」 |
+| 班级、作业、提交记录 | 服务端 JSON 文件 | 是（教学业务必需） | 教师/管理员删除 |
+| 上传的电子书 | 服务端 `data/books/`，按用户隔离 | 是（仅本人可检索） | 书架删除 |
+| 代码执行 | 服务端沙箱，执行完即删除临时文件 | 是（仅执行，不留存源码） | 无需清除 |
+
+- 不使用第三方统计、埋点或广告 SDK；前端没有向外部域发起的默认请求。
+- 页面内提供「隐私说明」入口，逐条列明上述数据去向，用户可自行核对。
+- 若部署到公网，请自行补充 HTTPS、访问日志脱敏与数据留存策略。
+
+---
+
+## AI 辅助编程说明
+
+开发过程中使用了 AI 编程助手（代码补全、单测草稿、文档措辞），但所有提交的代码逻辑均由队员理解并能逐行解释：
+
+- 架构、判题方案冻结、GraphRAG 检索链路、BKT 更新规则等核心设计由队员确定，AI 只参与实现细节与样板代码；
+- 每个模块都能指出输入、输出、失败路径与降级行为，见各文件 docstring 与本文档第四、五章；
+- 涉及安全边界（沙箱黑名单、密钥处理、内容过滤）的代码经过人工复核，并有对应测试覆盖。
 
 ---
 
