@@ -16,6 +16,7 @@ from typing import Optional
 
 from fastapi import Depends, HTTPException, Request
 from app.core.config import get_settings
+from app.core.jsonio import atomic_write_json, path_lock
 from app.core.logger import get_logger
 
 logger = get_logger("auth")
@@ -101,9 +102,8 @@ class UserStore:
             logger.info("👤 已创建演示账号: teacher/123456, student/123456")
 
     def save(self):
-        os.makedirs(os.path.dirname(self.file), exist_ok=True)
-        with open(self.file, "w", encoding="utf-8") as f:
-            json.dump(self._users, f, ensure_ascii=False, indent=2)
+        with path_lock(self.file):
+            atomic_write_json(self.file, self._users)
 
     def get(self, username: str) -> Optional[dict]:
         return self._users.get(username)

@@ -3,6 +3,7 @@
  * @module features/analytics
  */
 import { mdSafe, escapeHtml } from '../core/render.js';
+import { ensureEcharts } from '../core/vendor.js';
 import {
   getMasteryNamed,
   getWeakPoints,
@@ -242,6 +243,10 @@ import {
 
   function renderRadar(mastery) {
     const el = document.getElementById('radar-chart');
+    if (!window.echarts) {
+      ensureEcharts().then(() => renderRadar(mastery)).catch(() => {});
+      return;
+    }
     if (radarChart) radarChart.dispose();
     // Tab 刚显示时容器宽高可能为 0，延迟到下一帧布局完成后再初始化
     requestAnimationFrame(() => {
@@ -282,6 +287,10 @@ import {
 
   function renderHeatmap(heatmap) {
     const el = document.getElementById('heatmap-chart');
+    if (!window.echarts) {
+      ensureEcharts().then(() => renderHeatmap(heatmap)).catch(() => {});
+      return;
+    }
     if (heatmapChart) heatmapChart.dispose();
     requestAnimationFrame(() => {
       if (el.clientWidth === 0) return setTimeout(() => renderHeatmap(heatmap), 100);
@@ -415,7 +424,11 @@ import {
     const box = document.getElementById('progress-chart');
     const empty = document.getElementById('progress-empty');
     const sub = document.getElementById('progress-sub');
-    if (!box || typeof echarts === 'undefined') return;
+    if (!box) return;
+    if (!window.echarts) {
+      ensureEcharts().then(refreshProgressCurve).catch(() => {});
+      return;
+    }
     const panel = document.getElementById('panel-teacher');
     if (panel && panel.classList.contains('hidden')) return;
     let trend = [];

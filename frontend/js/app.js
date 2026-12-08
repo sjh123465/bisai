@@ -3,12 +3,22 @@
  * @module app
  */
 import { API } from './core/env.js';
-import { addMessage, updateMessage, jsStr, escapeHtml } from './core/render.js';
-import { attachStatusBox, updateStatus, collapseStatus } from './core/status.js';
+import { addMessage, updateMessage, jsStr, escapeHtml, formatChatTime } from './core/render.js';
 import { llmHeaders, hasLLMSettings } from './core/llmSettings.js';
-import { getProfileSummary, getWeakPoints } from './core/localStore.js';
+import { getWeakPoints } from './core/localStore.js';
 import { loadChatMessages, appendChatMessage, appendChatTurn, clearChatMessages } from './core/chatStore.js';
-import { knowledgeSourcePayload } from './core/knowledgeScope.js';
+import {
+  sendMessage,
+  sendQuick,
+  startFromCard,
+  trackTopics,
+  clearTopics,
+  hideWelcome,
+  isChatStreaming,
+  setChatHistory,
+  clearChatHistory,
+  pushChatMessage,
+} from './features/chat.js';
 // 设置窗口与班级/作业 UI 通过 window 暴露内联事件入口
 import './features/settings.js';
 import './features/books.js';
@@ -25,15 +35,6 @@ import { showToast } from './components/ui.js';
     breaks: true,
     gfm: true,
   });
-  let chatHistory = [];
-  let isStreaming = false;
-
-  function _formatChatTime(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-  }
 
   function _removeRenderedChat() {
     document.querySelectorAll('#chat-messages .chat-msg-wrap, #chat-messages .cm-status-summary').forEach(el => el.remove());
@@ -44,9 +45,8 @@ import { showToast } from './components/ui.js';
       msg.role,
       msg.role === 'assistant' ? '' : msg.content,
       false,
-      _formatChatTime(msg.time),
-    );
-    if (msg.role === 'assistant') updateMessage(wrap, msg.content, false);
+      formatChatTime(msg.time),
+    );    if (msg.role === 'assistant') updateMessage(wrap, msg.content, false);
   }
 
   /** 切换/恢复当前账号的本地对话；greeting 只在新账号没有任何历史时写入。 */
@@ -62,7 +62,7 @@ import { showToast } from './components/ui.js';
       appendChatMessage('assistant', greeting, new Date().toISOString());
       messages = loadChatMessages();
     }
-    chatHistory = messages.map(m => ({ role: m.role, content: m.content }));
+    setChatHistory(messages.map(m => ({ role: m.role, content: m.content })));
     if (!messages.length) {
       if (welcome) welcome.classList.remove('hidden');
       box.scrollTop = 0;
@@ -74,13 +74,13 @@ import { showToast } from './components/ui.js';
   }
 
   function clearChatUI() {
-    if (isStreaming) {
+    if (isChatStreaming()) {
       alert('请等待当前回答生成完成后再清空对话。');
       return;
     }
     if (!confirm('确定清空当前账号的本地对话记录吗？此操作只影响当前浏览器。')) return;
     clearChatMessages();
-    chatHistory = [];
+    clearChatHistory();
     _removeRenderedChat();
     const welcome = document.getElementById('chat-welcome');
     if (welcome) welcome.classList.remove('hidden');
@@ -142,14 +142,23 @@ import { showToast } from './components/ui.js';
 
   // ---------- 全局快捷键 ----------
   document.addEventListener('keydown', (e) => {
-    // Esc 关闭弹窗
+    // Esc 关闭弹窗（设置 / 隐私 / 学情档案等）
     if (e.key === 'Escape') {
       closeLogin();
+      document.querySelectorAll('.modal-overlay:not(.hidden) .modal-close').forEach(btn => {
+        if (btn instanceof HTMLElement) btn.click();
+      });
     }
     // Ctrl+Enter / Cmd+Enter 发送消息
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !document.getElementById('login-modal').classList.contains('hidden')) {
       doLogin('login'); return;
     }
+  });
+
+  // 兜底：未捕获的 Promise 失败给出可见提示，避免静默失败
+  window.addEventListener('unhandledrejection', (e) => {
+    console.error('[unhandledrejection]', e.reason);
+    showToast('操作失败：' + (e.reason?.message || e.reason || '未知错误'), 'error');
   });
 
   // 登录输入框 Enter 提交
@@ -346,236 +355,6 @@ import { showToast } from './components/ui.js';
     `).join('');
   }
 
-  /**
-   * SSE 流事件（与后端 app/routers/chat.py 的 _sse 保持一致）。
-   * @typedef {{type:'start'}
-   *   | {type:'status', stage:string, detail:string}
-   *   | {type:'chunk', content:string}
-   *   | {type:'end', full_length:number}} ChatStreamEvent
-   */
-
-  /**
-   * 发送一条消息：POST /api/chat/stream，按 SSE 事件增量渲染，结束后折叠思考步骤。
-   * @returns {Promise<void>}
-   */
-  async function sendMessage() {
-    if (isStreaming) return;
-    const input = document.getElementById('user-input');
-    const message = input.value.trim();
-    if (!message) return;
-    if (!hasLLMSettings()) {
-      window.requireLLMConfigured?.();
-      return;
-    }
-
-    const code = document.getElementById('code-input').value.trim();
-    const userTime = new Date().toISOString();
-    input.value = '';
-    hideWelcome();
-
-    // 用户消息
-    addMessage('user', message, false, _formatChatTime(userTime));
-    // 记录本次提问原文，供渐进式按钮（render.js）生成追问语——比 DOM 回溯可靠
-    window.__cmLastQuery = message;
-
-    await _runAssistantTurn({message, code, userTime});
-  }
-
-  /**
-   * 执行一轮 AI 回答（可被重试复用）。
-   * @param {{message:string, code:string, userTime:string}} turn
-   * @returns {Promise<void>}
-   */
-  async function _runAssistantTurn(turn) {
-    if (isStreaming) return;
-    const {message, code, userTime} = turn;
-    isStreaming = true;
-    document.getElementById('send-btn').disabled = true;
-
-    // AI 消息占位
-    const aiWrap = addMessage('assistant', '', true);
-    const statusBox = attachStatusBox(aiWrap);
-    const startedAt = performance.now();
-    let buffer = '';
-    let streamOpened = false;
-    let ended = false;
-
-    try {
-      const resp = await fetch(API + '/chat/stream', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          message,
-          code: code || null,
-          history: chatHistory.slice(-12),
-          // 本地学情摘要：只用于本次 Prompt，后端不持久化
-          profile: getProfileSummary(),
-          // 本次知识范围：内置课程 / 我的书架（书籍 ID 由服务端校验归属）
-          ...knowledgeSourcePayload(),
-        })
-      });
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      streamOpened = true;
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let sseBuffer = '';
-
-      while (true) {
-        const {done, value} = await reader.read();
-        if (done) break;
-        sseBuffer += decoder.decode(value, {stream: true});
-
-        // 处理 SSE 事件
-        let idx;
-        while ((idx = sseBuffer.indexOf('\n\n')) !== -1) {
-          const raw = sseBuffer.substring(0, idx);
-          sseBuffer = sseBuffer.substring(idx + 2);
-          const lines = raw.split('\n');
-          let data = null;
-          for (const ln of lines) {
-            if (ln.startsWith('data: ')) {
-              try { data = JSON.parse(ln.substring(6)); } catch(_) {}
-            }
-          }
-          if (!data) continue;
-
-          if (data.type === 'status') {
-            updateStatus(statusBox, data.stage, data.detail);
-          } else if (data.type === 'chunk') {
-            buffer += data.content;
-            updateMessage(aiWrap, buffer, true);
-          } else if (data.type === 'end') {
-            ended = true;
-            updateMessage(aiWrap, buffer, false);
-            collapseStatus(statusBox);
-            trackTopics(buffer);
-            _markElapsed(aiWrap, performance.now() - startedAt);
-          }
-        }
-      }
-
-      // 连接被提前关闭（后端异常/网络断开）时没有 end 事件，不能把半截回答当成品
-      if (!ended) throw new Error('连接提前结束');
-
-      // 保存历史：内存供本轮请求使用，同时写入当前账号的本地持久化
-      chatHistory.push({role: 'user', content: message});
-      chatHistory.push({role: 'assistant', content: buffer});
-      appendChatTurn(message, buffer, userTime, new Date().toISOString());
-    } catch(e) {
-      collapseStatus(statusBox);
-      const interrupted = streamOpened;
-      const detail = interrupted && buffer
-        ? `已收到 ${buffer.length} 字，连接提前中断（${e.message}）`
-        : e.message;
-      const tip = interrupted
-        ? '可以点击下方「重试」重新生成本次回答。'
-        : '请确认后端已启动，并在右上角「配置模型」中填写你自己的远程 API Key';
-      updateMessage(aiWrap, `${interrupted ? '回答中断' : '请求失败'}：${detail}\n\n${tip}`, false);
-      _attachRetry(aiWrap, turn);
-    } finally {
-      isStreaming = false;
-      document.getElementById('send-btn').disabled = false;
-    }
-  }
-
-  /** 在消息末尾追加「用时 x.x 秒」（放在气泡下方，移动端也可见） */
-  function _markElapsed(wrap, ms) {
-    const host = wrap.querySelector('.flex-1') || wrap;
-    if (host.querySelector('.msg-elapsed') || !(ms > 0)) return;
-    const span = document.createElement('div');
-    span.className = 'msg-elapsed text-[11px] text-slate-400 mt-1';
-    span.textContent = `用时 ${(ms / 1000).toFixed(1)} 秒`;
-    host.appendChild(span);
-  }
-
-  /** 断流/失败后提供重试：移除失败气泡，用同一提问重新请求 */
-  function _attachRetry(wrap, turn) {
-    const host = wrap.querySelector('.flex-1') || wrap;
-    const box = document.createElement('div');
-    box.className = 'mt-2';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'text-xs px-3 py-1 rounded-full border border-slate-300 text-slate-600 hover:bg-slate-100';
-    btn.textContent = '重试本次回答';
-    btn.addEventListener('click', () => {
-      if (isStreaming) return;
-      wrap.remove();
-      _runAssistantTurn(turn);
-    });
-    box.appendChild(btn);
-    host.appendChild(box);
-  }
-
-  function sendQuick(msg) {
-    switchTab('chat');
-    hideWelcome();
-    document.getElementById('user-input').value = msg;
-    sendMessage();
-  }
-
-  /** 点击欢迎页能力卡片：隐藏欢迎区并直接发起示例提问 */
-  function startFromCard(prompt) {
-    switchTab('chat');
-    hideWelcome();
-    sendQuick(prompt);
-  }
-
-  function hideWelcome() {
-    const w = document.getElementById('chat-welcome');
-    if (w) w.classList.add('hidden');
-  }
-
-  // ---------- 对话涉及知识点追踪 ----------
-  const chatTopics = new Map(); // nodeId -> {name, hits}
-
-  /** 从回答内容里提取图谱节点引用（graph: 链接、节点名、工具徽章） */
-  function trackTopics(text) {
-    if (!text) return;
-    // [名称](graph:节点ID)
-    let m;
-    const re = /\[([^\]]+)\]\(graph:([^)]+)\)/g;
-    while ((m = re.exec(text)) !== null) {
-      addTopic(m[2], m[1]);
-    }
-    renderTopics();
-  }
-
-  function addTopic(id, name) {
-    const cur = chatTopics.get(id) || { name: name || id, hits: 0 };
-    cur.hits += 1;
-    if (name) cur.name = name;
-    chatTopics.set(id, cur);
-  }
-
-  function renderTopics() {
-    const list = document.getElementById('side-topic-list');
-    const count = document.getElementById('side-topic-count');
-    if (!list) return;
-    if (chatTopics.size === 0) {
-      list.innerHTML = '<p class="text-[11px] text-slate-500">发消息后，AI 命中的图谱节点会自动出现在这里</p>';
-      if (count) count.textContent = '0 个';
-      return;
-    }
-    if (count) count.textContent = chatTopics.size + ' 个';
-    list.innerHTML = Array.from(chatTopics.entries()).slice(0, 8).map(([id, t]) =>
-      `<button onclick="focusGraphNode(${jsStr(id)})" title="点击定位到图谱" class="graph-chip">
-        ${escapeHtml(t.name || id)}${t.hits > 1 ? ' ×' + t.hits : ''}
-      </button>`
-    ).join('');
-  }
-
-  function clearTopics() {
-    chatTopics.clear();
-    renderTopics();
-  }
-
-
-
-
-
-
-
   function toggleCodePanel() {
     const p = document.getElementById('code-panel');
     p.classList.toggle('hidden');
@@ -651,7 +430,7 @@ import { showToast } from './components/ui.js';
           body: JSON.stringify({ code }),
         });
         const data = await resp.json();
-        addMessage('assistant', data.text || '分析失败', false, _formatChatTime(new Date().toISOString()));
+        addMessage('assistant', data.text || '分析失败', false, formatChatTime(new Date().toISOString()));
       } catch (e) {
         showToast('AST 分析失败：' + e.message, 'error');
       } finally {
@@ -678,7 +457,7 @@ import { showToast } from './components/ui.js';
       const userTime = new Date().toISOString();
       const userLabel = `[图片] ${file.name}\n${q}`;
       hideWelcome();
-      const wrap = addMessage('user', userLabel, false, _formatChatTime(userTime));
+      const wrap = addMessage('user', userLabel, false, formatChatTime(userTime));
       // 直接在用户消息后追加图片预览（文件名可能来自本地任意字符，必须转义）
       const bubble = wrap.querySelector('.prose-cm');
       bubble.innerHTML = `<div><div class="text-xs text-slate-400 mb-1">上传图片：${escapeHtml(file.name)}</div><img src="${e.target.result}" class="max-w-xs rounded-lg inline-block" /><div class="mt-1 text-xs text-slate-400">${escapeHtml(q)}</div></div>`;
@@ -692,8 +471,8 @@ import { showToast } from './components/ui.js';
         if (res.ok) {
           updateMessage(aiWrap, res.answer, false);
           _offerCodeAnalysis(aiWrap, res.answer);
-          chatHistory.push({ role: 'user', content: userLabel });
-          chatHistory.push({ role: 'assistant', content: res.answer || '' });
+          pushChatMessage('user', userLabel);
+          pushChatMessage('assistant', res.answer || '');
           appendChatTurn(userLabel, res.answer || '', userTime, new Date().toISOString());
         } else {
           updateMessage(aiWrap, `${res.message || '多模态调用失败'}`, false);
@@ -704,6 +483,13 @@ import { showToast } from './components/ui.js';
     };
     reader.readAsDataURL(file);
     event.target.value = '';
+  }
+
+  // 可选 PWA：静态资源离线缓存，仅注册在 http(s) 环境下
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+    });
   }
 
 // HTML 内联 onclick / onchange 需要全局可见

@@ -1355,7 +1355,18 @@ textarea[id^="code_"]::placeholder { color: var(--code-muted) !important; }
   .welcome-title { font-size: 24px; }
   .welcome-card { padding: 13px 2px; }
   .cm-bubble { max-width: 100%; }
-  .msg-meta { display: none; }
+  /* 移动端没有 hover：把「时间 / 复制」固定显示在气泡下方，避免功能不可达 */
+  .msg-meta {
+    display: block;
+    position: static;
+    opacity: 1;
+    margin-top: 4px;
+  }
+  .chat-msg-wrap.user .msg-meta,
+  .chat-msg-wrap.assistant .msg-meta {
+    left: auto;
+    right: auto;
+  }
   .composer { padding: 10px 10px 12px; }
   .composer-tools { gap: 4px; }
   .quick-chip { font-size: 10px; }

@@ -24,7 +24,7 @@
 | 🧾 **判题方案化** | 出题时 LLM 同时生成一份可执行的 `grading_plan`；之后判分不调用 LLM，按方案确定性执行，无服务端 Key 也能批改 |
 | 📚 **知识源可插拔 + 我的书架** | 内置课程与用户上传电子书实现同一套 `KnowledgeSource` 协议，可混合检索、也可只用书架；新增 Obsidian / Notion 等语料只需注册插件，不改 Agent 与前端 |
 | ⚡ **推理引擎轻量化** | 向量推理从 sentence-transformers + torch 换成 **FastEmbed + ONNX Runtime**，去掉 torch 依赖，模型加载约 0.1 秒，常驻内存约 293 MB |
-| 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip（SSE 不压缩）+ 分级缓存、MCP 工具服务、前端 `checkJs` 类型校验（0 错误）、34 条检索评测集 |
+| 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip（SSE 不压缩）+ 分级缓存、MCP 工具服务、前端 `checkJs` 类型校验（0 错误）、34 条检索评测集、GitHub Actions 持续集成 |
 | 🧩 **端侧 AI 与前端组件化** | 图谱页可选「端侧语义检索」（Transformers.js + ONNX Runtime Web，查询不出本机）；新增 `components` 组件层、IndexedDB 缓存、ESLint + Prettier 工具链 |
 
 > 详细插件开发约定见 [PLUGIN_DEV.md](PLUGIN_DEV.md)。
@@ -49,6 +49,8 @@
 - **多模态**：智谱 GLM-4V-Flash 截图答疑（需选择智谱 Key）。
 - **零构建前端**：ES Modules + 本地 vendor 依赖，断网可加载；语音提问、响应式布局、图谱缩放/筛选。
 - **端侧 AI（实验）**：图谱页可开启「端侧语义检索」，用 **Transformers.js + ONNX Runtime Web** 在浏览器内做向量化与余弦排序，查询不出本机；采用中文模型 bge-small-zh-v1.5（首次约 24 MB，之后浏览器缓存），wasm 运行时本地托管，加载失败或超时自动回退服务端检索。
+- **可靠性**：用户 / BKT / 错题本 / 图谱等 JSON 存储改为原子写入 + 进程内锁；SSE 增加 15 秒心跳与断连取消；LLM 对 429/5xx 做指数退避重试；每个请求分配 ID 写入日志与响应头。
+- **前端工程**：对话拆分到 `core/sse.js` + `features/chat.js`；ECharts 按需加载；PWA（manifest + Service Worker）缓存静态壳；移动端固定显示时间与复制入口。
 - **多模态 → 代码分析**：截图识别出的回答里若含代码，会出现「分析识别出的代码（AST）」按钮，一键送入 AST 分析，省去复制粘贴。
 
 ---
@@ -153,7 +155,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前测试集 **112 项**。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **125 项**（后端），另有前端 Vitest 10 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -162,11 +164,16 @@ npm install          # 只安装 ESLint / Prettier / TypeScript，运行时不�
 npm run lint         # ESLint：0 error
 npm run typecheck    # jsconfig checkJs：0 错误
 npm run format:check # Prettier：检查新增组件与 IndexedDB 模块
+npm run test:unit    # Vitest：SSE 解析与对话本地存储
 ```
 
 前端仍为零构建：工具链只用于静态检查，浏览器直接加载 ES Modules。
 `frontend/types/globals.d.ts` 补充 vendor 全局库与 DOM 控件类型；
 `frontend/js/components/ui.js` 提供 toast / 模态框 / 骨架屏三个可复用单元。
+
+### 持续集成
+
+`.github/workflows/ci.yml` 在 push / PR 时执行：`pycodestyle`、快速后端测试（不依赖 91 MB Embedding 模型，`app.core` 覆盖率阈值 50%）、ESLint、`tsc`、Prettier 与 Vitest。
 
 ### 检索质量评测
 
@@ -379,6 +386,8 @@ X-LLM-Model: <可选，覆盖预设模型>
 |---|---|---|
 | `AUTH_SECRET` | 开发默认值 | 生产必须设置 |
 | `RATE_LIMIT_PER_MIN` | `60` | 每 IP 每分钟请求上限 |
+| `CHAT_RATE_LIMIT_PER_MIN` | `20` | 每用户（未登录按 IP）每分钟对话请求上限 |
+| `TRUST_PROXY_HEADERS` | `false` | 可信反代后开启，用 `X-Forwarded-For` 取真实 IP |
 | `CORS_ORIGINS` | 空（任意来源） | 允许的前端来源，逗号分隔；公网部署建议填写实际域名 |
 | `SANDBOX_MODE` | `subprocess` | `auto` / `docker` / `subprocess` |
 | `SANDBOX_TIMEOUT` | `5` | 沙箱超时 |
@@ -466,7 +475,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **112 个用例，全部通过**（约 17 秒）。
+当前共 **125 个后端用例 + 10 个前端用例，全部通过**（后端约 18 秒，前端约 3 秒）。
 
 覆盖：
 
@@ -489,7 +498,9 @@ python -m pytest tests -v
 - 图谱检索与重排序（别名命中、「X的Y」消歧、对比问句多实体召回）
 - 内容安全（提示词注入检测与剥离、高风险代码提示）
 - GZip 与 SSE 流式兼容（`text/event-stream` 不压缩，普通 JSON 仍压缩）
-- CORS 通配来源不与 credentials 混用
+- SSE 心跳、断连取消、LLM 瞬时故障重试
+- JSON 原子写入与并发文件锁
+- 请求 ID、CORS 通配来源约束、按用户对话限流与可信代理 IP
 
 ---
 
@@ -499,7 +510,7 @@ python -m pytest tests -v
 - Docker 镜像未内置 docker CLI，`SANDBOX_MODE=auto` 会退化 subprocess；需要强隔离时请另行扩展。
 - 个人学情存在浏览器，清理浏览器数据/换设备会丢失；请使用导出/导入。
 - Web 前端没有构建链，所有逻辑为原生 ES Modules；规模再大建议迁移到 Vue/React。
-- JSON 班级存储只支持单进程；并发量上来需迁移 SQLite/PostgreSQL。
+- JSON 存储已做原子写入 + 进程内锁，但仍是单进程方案；多实例部署需迁移 SQLite/PostgreSQL。
 - 目前只支持 DeepSeek / 智谱两个 provider 预设；没有本地 Ollama 直连。
 - 端侧语义检索使用中文模型 bge-small-zh-v1.5（量化后约 24 MB），实测「红黑树」查询首位即「红黑树」（相似 65%）；首次使用需从镜像下载模型，网络过慢时会在 120 秒后提示超时并自动回退服务端检索。
 - 个人练习/作业接口的防滥用仍需根据部署场景继续加强。

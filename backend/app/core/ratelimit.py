@@ -35,6 +35,19 @@ class RateLimiter:
         return True, self.limit - len(dq)
 
 
+def client_ip(request: Request) -> str:
+    """获取客户端 IP。
+
+    默认只信任直连地址；部署在可信反代（Nginx / Cloudflare）后才读取
+    X-Forwarded-For 首段，避免客户端伪造请求头绕过限流。
+    """
+    if get_settings().trust_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()[:64] or "unknown"
+    return request.client.host if request.client else "unknown"
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     def __init__(self, app):
         super().__init__(app)
@@ -45,8 +58,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if path in EXEMPT_PATHS or any(path.startswith(p) for p in EXEMPT_PREFIXES):
             return await call_next(request)
 
-        client_ip = request.client.host if request.client else "unknown"
-        ok, remaining = self.limiter.check(client_ip)
+        client_ip_address = client_ip(request)
+        ok, remaining = self.limiter.check(client_ip_address)
         if not ok:
             return JSONResponse(
                 {"detail": "请求过于频繁，请稍后再试（限流: 每分钟 "

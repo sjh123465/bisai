@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     # 安全
     auth_secret: str = ""                      # HMAC 签名密钥，留空用开发默认
     rate_limit_per_min: int = 60               # 每 IP 每分钟请求上限
+    chat_rate_limit_per_min: int = 20          # 每用户（未登录按 IP）每分钟对话请求上限
+    trust_proxy_headers: bool = False          # 部署在可信反代后时，用 X-Forwarded-For 取真实 IP
     # CORS 允许来源，逗号分隔；留空表示任意来源（仅适合本地/演示，且不携带 Cookie）
     cors_origins: str = ""
 

@@ -20,6 +20,7 @@ os.environ["GRAPH_FILE"] = os.path.join(_DATA, "knowledge_graph.json")
 os.environ["EMBEDDING_CACHE_DIR"] = os.path.join(_SRC, "models")
 os.environ["BOOKS_DIR"] = os.path.join(_DATA, "books")
 os.environ["RATE_LIMIT_PER_MIN"] = "100000"   # API 测试不受限流干扰
+os.environ["CHAT_RATE_LIMIT_PER_MIN"] = "100000"
 os.environ["SANDBOX_MODE"] = "subprocess"      # 测试环境无 Docker 依赖
 os.environ["AUTH_SECRET"] = "test-secret"
 

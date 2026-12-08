@@ -4,6 +4,9 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+.coverage
+coverage.xml
+htmlcov/
 
 # 环境变量（含 API Key，禁止上传）
 .env

@@ -1,14 +1,33 @@
 """对话路由 — 核心 SSE 流式接口"""
 import json
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from typing import Optional, List
 from app.agents.agent_service import get_agent, STATUS_SENTINEL
+from app.core.config import get_settings
 from app.core.llm_config import LLMConfig, require_llm_config
+from app.core.ratelimit import RateLimiter, client_ip
 from app.core.security import get_optional_user
+from app.core.sse import HEARTBEAT, stream_with_heartbeat
 
 router = APIRouter(prefix="/api/chat", tags=["对话"])
+
+# 对话接口单独限流：按用户（未登录按 IP），避免用户自己的 Key 被刷
+_chat_limiter = RateLimiter(get_settings().chat_rate_limit_per_min)
+# 等待 LLM / 工具时的 SSE 心跳间隔（秒），需小于常见反代 60s 空闲超时
+HEARTBEAT_SECONDS = 15.0
+
+
+def _enforce_chat_limit(request: Request, user: Optional[dict]) -> None:
+    key = f"user:{user['username']}" if user else f"ip:{client_ip(request)}"
+    ok, _remaining = _chat_limiter.check(key)
+    if not ok:
+        raise HTTPException(
+            status_code=429,
+            detail=f"对话请求过于频繁，请稍后再试（每分钟 {_chat_limiter.limit} 次）",
+            headers={"Retry-After": "60"},
+        )
 
 
 class ChatMessage(BaseModel):
@@ -40,6 +59,7 @@ async def chat_stream(
     user: Optional[dict] = Depends(get_optional_user),
 ):
     """Agent 驱动的流式对话接口（使用请求携带的用户 Key）"""
+    _enforce_chat_limit(request, user)
     agent = get_agent(
         config,
         user_id=(user or {}).get("username"),
@@ -52,9 +72,17 @@ async def chat_stream(
         # 开始
         yield _sse({"type": "start"})
 
-        # Agent 流式输出（内部自动调度工具）
+        # Agent 流式输出（内部自动调度工具）；空闲时输出心跳，客户端断开即停止
         full_text = ""
-        async for chunk in agent.chat_stream(req.message, req.code or "", history, req.profile):
+        source = agent.chat_stream(req.message, req.code or "", history, req.profile)
+        async for chunk in stream_with_heartbeat(
+            source,
+            interval=HEARTBEAT_SECONDS,
+            is_disconnected=request.is_disconnected,
+        ):
+            if chunk is HEARTBEAT:
+                yield ": ping\n\n"
+                continue
             # 旁路思考状态：拦截哨兵，单独以 status 事件下发，不计入正文
             if chunk.startswith(STATUS_SENTINEL):
                 try:
@@ -87,6 +115,7 @@ async def quick_answer(
     user: Optional[dict] = Depends(get_optional_user),
 ):
     """快速问答（不走 Agent 工具调度，直接检索 + LLM）"""
+    _enforce_chat_limit(request, user)
     agent = get_agent(
         config,
         user_id=(user or {}).get("username"),

@@ -2,6 +2,7 @@
 import os
 import time
 import asyncio
+import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 
 from app.core.config import get_settings
-from app.core.logger import get_logger
+from app.core.logger import get_logger, request_id_var
 from app.core.metrics import MetricsMiddleware, metrics
 from app.core.ratelimit import RateLimitMiddleware
 from app.routers import routers_list
@@ -113,6 +114,21 @@ async def static_cache_policy(request, call_next):
     elif path.startswith("/static"):
         resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+@app.middleware("http")
+async def request_id_middleware(request, call_next):
+    """为每个请求分配 ID：写入日志上下文并回显到响应头，便于排查一次请求的全链路日志。"""
+    rid = (request.headers.get("x-request-id") or uuid.uuid4().hex)[:32]
+    token = request_id_var.set(rid)
+    try:
+        response = await call_next(request)
+    except Exception:
+        request_id_var.reset(token)
+        raise
+    request_id_var.reset(token)
+    response.headers["X-Request-ID"] = rid
+    return response
 
 
 @app.get("/")

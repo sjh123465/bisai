@@ -157,6 +157,14 @@
   }
 
   // ---------- 消息渲染 ----------
+  /** 把 ISO 时间格式化为 HH:mm（消息 meta 用） */
+  function formatChatTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  }
+
   /**
    * 向消息列表追加一条气泡。
    * @param {'user'|'assistant'} role - 消息角色
@@ -296,5 +304,5 @@
   }
 
 // 导出 + 供 HTML 内联 onclick 使用
-export { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg };
-Object.assign(window, { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg });
+export { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, formatChatTime };
+Object.assign(window, { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, formatChatTime });

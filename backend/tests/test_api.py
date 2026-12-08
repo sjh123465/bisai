@@ -15,6 +15,15 @@ def test_cors_does_not_mix_wildcard_with_credentials(client):
     assert "access-control-allow-credentials" not in r.headers
 
 
+def test_request_id_is_echoed_and_generated(client):
+    r = client.get("/health", headers={"X-Request-ID": "trace-abc"})
+    assert r.headers["X-Request-ID"] == "trace-abc"
+
+    r2 = client.get("/health")
+    generated = r2.headers.get("X-Request-ID", "")
+    assert generated and generated != "trace-abc"
+
+
 def test_login_wrong_password(client):
     r = client.post("/api/auth/login", json={"username": "teacher", "password": "nope"})
     assert r.status_code == 401

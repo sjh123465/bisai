@@ -4,6 +4,7 @@ import json
 import os
 from datetime import datetime
 from app.core.config import get_settings
+from app.core.jsonio import atomic_write_json, path_lock
 from app.core.logger import get_logger
 
 logger = get_logger("wrongbook")
@@ -25,9 +26,8 @@ class WrongBookService:
                 self._data = {}
 
     def _save(self):
-        os.makedirs(os.path.dirname(self.file), exist_ok=True)
-        with open(self.file, "w", encoding="utf-8") as f:
-            json.dump(self._data, f, ensure_ascii=False, indent=2)
+        with path_lock(self.file):
+            atomic_write_json(self.file, self._data)
 
     def add(self, student_id: str, concept_id: str, question: dict, student_answer: str, is_wrong: bool = True):
         """记录错题（不更新 BKT）。

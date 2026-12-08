@@ -7,6 +7,7 @@
  */
 import { API } from '../core/env.js';
 import { escapeHtml, jsStr, mdSafe } from '../core/render.js';
+import { ensureEcharts } from '../core/vendor.js';
 import {
   getConceptStats,
   getPersonalSummary,
@@ -273,8 +274,11 @@ function _renderConceptChart(concept) {
   if (!modal || modal.classList.contains('hidden')) return;
   const el = document.getElementById('profile-concept-chart');
   if (!el) return;
-  if (typeof echarts === 'undefined') {
-    el.innerHTML = '<p class="footnote">图表库未加载，暂时无法绘制趋势。</p>';
+  if (!window.echarts) {
+    el.innerHTML = '<p class="footnote">图表加载中…</p>';
+    ensureEcharts()
+      .then(() => _renderConceptChart(concept))
+      .catch(() => { el.innerHTML = '<p class="footnote">图表库未加载，暂时无法绘制趋势。</p>'; });
     return;
   }
   if (!concept.series || concept.series.length < 2) {

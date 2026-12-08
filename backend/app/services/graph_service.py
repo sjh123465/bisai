@@ -6,6 +6,7 @@ import os
 import networkx as nx
 from typing import Optional
 from app.core.config import get_settings
+from app.core.jsonio import atomic_write_json, path_lock
 from app.core.logger import get_logger
 
 logger = get_logger("graph")
@@ -44,8 +45,8 @@ class KnowledgeGraph:
             "nodes": [{"id": nid, **attrs} for nid, attrs in self.graph.nodes(data=True)],
             "edges": [{"source": u, "target": v, **attrs} for u, v, attrs in self.graph.edges(data=True)],
         }
-        with open(self.cfg.graph_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        with path_lock(self.cfg.graph_file):
+            atomic_write_json(self.cfg.graph_file, data)
         logger.info(f"💾 图谱已保存: {self.graph.number_of_nodes()} 节点, {self.graph.number_of_edges()} 边")
 
     # ---------- 基础操作 ----------

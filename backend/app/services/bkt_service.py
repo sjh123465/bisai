@@ -8,6 +8,7 @@ import json
 import os
 from typing import Optional
 from app.core.config import get_settings
+from app.core.jsonio import atomic_write_json, path_lock
 from app.core.logger import get_logger
 
 logger = get_logger("bkt")
@@ -33,9 +34,10 @@ class BKTService:
                 logger.error(f"BKT 加载失败: {e}")
 
     def save(self):
-        os.makedirs(os.path.dirname(self.data_file), exist_ok=True)
-        with open(self.data_file, "w", encoding="utf-8") as f:
-            json.dump({"mastery": self._data, "history": self._history}, f, ensure_ascii=False, indent=2)
+        with path_lock(self.data_file):
+            atomic_write_json(
+                self.data_file, {"mastery": self._data, "history": self._history}
+            )
 
     def record_answer(self, student_id: str, concept_id: str, correct: bool):
         """记录答题，更新掌握度"""

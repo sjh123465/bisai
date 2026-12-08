@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="CodeMentor">
+  <rect width="512" height="512" rx="96" fill="#253646"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#A8442E" stroke-width="24"/>
+  <text x="256" y="318" font-family="Georgia, serif" font-size="176" text-anchor="middle" fill="#FBF8F1">CM</text>
+</svg>
