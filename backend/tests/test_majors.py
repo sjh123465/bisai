@@ -97,6 +97,40 @@ def test_graph_write_requires_teacher(client, student_headers, teacher_headers):
     assert ok.json()["major"] == "cs"
 
 
+def test_graph_edge_write_requires_teacher_and_takes_effect(
+    client, student_headers, teacher_headers,
+):
+    payload = {
+        "source": "array", "target": "linked_list",
+        "relation": "similar", "major": "cs",
+    }
+    assert client.post("/api/knowledge/edges", json=payload).status_code == 401
+    assert client.post(
+        "/api/knowledge/edges", json=payload, headers=student_headers,
+    ).status_code == 403
+
+    ok = client.post("/api/knowledge/edges", json=payload, headers=teacher_headers)
+    assert ok.status_code == 200
+
+    detail = client.get("/api/knowledge/node/array?major=cs").json()
+    assert "linked_list" in {n["id"] for n in detail["downstream"]}
+
+
+def test_graph_write_rejects_unknown_major_with_teacher(client, teacher_headers):
+    resp = client.post(
+        "/api/knowledge/nodes",
+        json={"node_id": "x", "name": "x", "major": "../escape"},
+        headers=teacher_headers,
+    )
+    assert resp.status_code == 404
+
+
+def test_graph_reads_remain_public(client):
+    assert client.get("/api/knowledge/majors").status_code == 200
+    assert client.get("/api/knowledge/graph").status_code == 200
+    assert client.get("/api/knowledge/node/array?major=cs").status_code == 200
+
+
 def test_service_layer_rejects_unknown_major():
     from app.services.graph_service import get_graph
     from app.services.vector_service import VectorStore

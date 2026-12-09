@@ -164,7 +164,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前测试集 **138 项**（后端），另有前端 Vitest 10 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **141 项**（后端），另有前端 Vitest 13 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -499,7 +499,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **138 个后端用例 + 10 个前端用例，全部通过**（后端约 40 秒，前端约 3 秒）。
+当前共 **141 个后端用例 + 13 个前端用例，全部通过**（后端约 20–40 秒，前端约 3 秒）。
 
 覆盖：
 
@@ -519,7 +519,8 @@ python -m pytest tests -v
 - 书架接口（上传、列表、删除、按用户隔离、owner 校验）
 - Embedding（FastEmbed 维度、小写归一化、三级回退、向量库元数据校验）
 - 多专业知识库（规模约束、图谱隔离、`major` 参数、跨专业合并检索与去重）
-- 图谱写接口鉴权（游客 401 / 学生 403 / 教师可写）、专业 ID 白名单校验、对话 `majors` 参数端到端传递
+- 图谱写接口鉴权（游客 401 / 学生 403 / 教师可写，节点与关系分别覆盖）、专业 ID 白名单校验、对话 `majors` 参数端到端传递
+- 知识范围弹层「确认范围」按钮接线与关闭行为（Vitest + jsdom）
 - 图谱检索与重排序（别名命中、「X的Y」消歧、对比问句多实体召回）
 - 内容安全（提示词注入检测与剥离、高风险代码提示）
 - GZip 与 SSE 流式兼容（`text/event-stream` 不压缩，普通 JSON 仍压缩）

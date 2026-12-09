@@ -244,6 +244,11 @@ export function closeBooks() {
   document.getElementById('books-modal')?.classList.add('hidden');
 }
 
+/** 确认当前知识范围：勾选时已即时保存，这里只关闭弹层。 */
+export function confirmScope() {
+  closeBooks();
+}
+
 export async function refreshBooks({ silent = false } = {}) {
   await _loadMajors();
   if (!_loggedIn()) {
@@ -374,6 +379,7 @@ export async function reindexBook(bookId) {
 Object.assign(window, {
   openBooks,
   closeBooks,
+  confirmScope,
   refreshBooks,
   handleBookFile,
   toggleMajorScope,
