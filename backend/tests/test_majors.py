@@ -1,6 +1,8 @@
 """多专业知识库测试：规模约束、图谱隔离、API 参数与多选检索。"""
 import asyncio
 
+import pytest
+
 from app.knowledge.majors import MAJORS
 from app.knowledge.registry import DEFAULT_MAJOR_SOURCE_ID, resolve_source_ids
 from app.knowledge.router import get_knowledge_router
@@ -82,3 +84,79 @@ def test_router_merges_multiple_majors():
 def test_source_summary_uses_major_names():
     text = get_knowledge_router().source_summary(["major:math", "major:physics"])
     assert "高等数学" in text and "大学物理" in text
+
+
+def test_graph_write_requires_teacher(client, student_headers, teacher_headers):
+    payload = {"node_id": "tmp_auth_node", "name": "权限测试节点", "major": "cs"}
+    assert client.post("/api/knowledge/nodes", json=payload).status_code == 401
+    assert client.post(
+        "/api/knowledge/nodes", json=payload, headers=student_headers,
+    ).status_code == 403
+    ok = client.post("/api/knowledge/nodes", json=payload, headers=teacher_headers)
+    assert ok.status_code == 200
+    assert ok.json()["major"] == "cs"
+
+
+def test_service_layer_rejects_unknown_major():
+    from app.services.graph_service import get_graph
+    from app.services.vector_service import VectorStore
+
+    with pytest.raises(ValueError):
+        get_graph("../escape")
+    with pytest.raises(ValueError):
+        VectorStore("../escape")
+
+
+def test_agent_service_resolves_multi_major_scope():
+    from app.agents.agent_service import AgentService
+    from app.core.llm_config import LLMConfig
+
+    cfg = LLMConfig(
+        provider="deepseek",
+        api_key="sk-test-12345678",
+        base_url="https://api.deepseek.com/v1",
+        model="deepseek-chat",
+    )
+    agent = AgentService(cfg, majors=["math", "高等数学", "physics"])
+    assert agent.majors == ["math", "physics"]
+    assert agent.knowledge_sources == ["major:math", "major:physics"]
+    assert agent.primary_major == "math"
+    assert agent.graph.major_id == "math"
+
+
+def test_chat_quick_passes_majors_to_agent(client, monkeypatch):
+    from app.routers import chat as chat_module
+
+    captured = {}
+
+    class _FakeAgent:
+        async def quick_answer(self, message):
+            captured["message"] = message
+            return "ok"
+
+    def _fake_get_agent(config, user_id=None, majors=None,
+                        knowledge_sources=None, book_ids=None):
+        captured.update(
+            majors=majors,
+            knowledge_sources=knowledge_sources,
+            book_ids=book_ids,
+        )
+        return _FakeAgent()
+
+    monkeypatch.setattr(chat_module, "get_agent", _fake_get_agent)
+    resp = client.post(
+        "/api/chat/quick",
+        json={
+            "message": "什么是拉格朗日中值定理",
+            "majors": ["math", "physics"],
+            "knowledge_sources": ["books"],
+            "book_ids": ["book-1"],
+        },
+        headers={"X-LLM-Key": "sk-test-12345678", "X-LLM-Provider": "deepseek"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["answer"] == "ok"
+    assert captured["majors"] == ["math", "physics"]
+    assert captured["knowledge_sources"] == ["books"]
+    assert captured["book_ids"] == ["book-1"]
+    assert captured["message"] == "什么是拉格朗日中值定理"

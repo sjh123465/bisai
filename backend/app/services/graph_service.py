@@ -11,6 +11,7 @@ from typing import Optional
 from app.core.config import get_settings
 from app.core.jsonio import atomic_write_json, path_lock
 from app.core.logger import get_logger
+from app.knowledge.majors import MAJORS
 
 logger = get_logger("graph")
 
@@ -19,6 +20,9 @@ DEFAULT_MAJOR_ID = "cs"
 
 class KnowledgeGraph:
     def __init__(self, major_id: str = DEFAULT_MAJOR_ID):
+        # 白名单校验：避免任何调用方把原始输入拼进文件名造成路径穿越
+        if major_id not in MAJORS:
+            raise ValueError(f"未知专业: {major_id}")
         self.cfg = get_settings()
         self.major_id = major_id
         os.makedirs(self.cfg.graph_dir, exist_ok=True)

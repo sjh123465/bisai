@@ -96,6 +96,12 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       const fresh = await resp.json();
       // 加载期间用户切了专业，丢弃过期响应
       if (major !== graphMajor) return;
+      if (!Array.isArray(fresh.nodes) || fresh.nodes.length === 0) {
+        graphData = { nodes: [], edges: [] };
+        statsEl.textContent = `${majorName(major)}暂无图谱数据`;
+        loader.classList.add('hidden');
+        return;
+      }
       const changed = !painted
         || !graphData
         || fresh.nodes.length !== graphData.nodes.length
@@ -109,7 +115,7 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       }
       setCache(cacheKey, fresh).catch(() => {});
     } catch (e) {
-      if (!painted) statsEl.textContent = '加载失败: ' + e.message;
+      if (!painted) statsEl.textContent = '加载失败，可切换专业重试：' + e.message;
     } finally {
       loader.classList.add('hidden');
     }

@@ -1,7 +1,11 @@
-"""知识图谱路由 — 支持按专业（cs / math / physics / econ）查询。"""
-from fastapi import APIRouter, HTTPException
+"""知识图谱路由 — 支持按专业（cs / math / physics / econ）查询。
+
+读接口公开；写接口仅教师可用，避免任何访问者篡改内置图谱。
+"""
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
+from app.core.security import require_role
 from app.knowledge.majors import DEFAULT_MAJOR_ID, get_major, list_majors
 from app.services.graph_service import KnowledgeGraph, get_graph
 
@@ -89,7 +93,7 @@ async def export_graph(major: Optional[str] = None):
 
 
 @router.post("/nodes")
-async def add_node(node: NodeAdd):
+async def add_node(node: NodeAdd, _user: dict = Depends(require_role("teacher"))):
     g = _graph_for(node.major)
     g.add_node(node.node_id, node.name, node.category, description=node.description)
     g.save()
@@ -97,7 +101,7 @@ async def add_node(node: NodeAdd):
 
 
 @router.post("/edges")
-async def add_edge(edge: EdgeAdd):
+async def add_edge(edge: EdgeAdd, _user: dict = Depends(require_role("teacher"))):
     g = _graph_for(edge.major)
     g.add_edge(edge.source, edge.target, edge.relation)
     g.save()

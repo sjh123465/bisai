@@ -164,7 +164,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前测试集 **134 项**（后端），另有前端 Vitest 10 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **138 项**（后端），另有前端 Vitest 10 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -182,7 +182,7 @@ npm run test:unit    # Vitest：SSE 解析与对话本地存储
 
 ### 持续集成
 
-`.github/workflows/ci.yml` 在 push / PR 时执行：`pycodestyle`、快速后端测试（不依赖 91 MB Embedding 模型，`app.core` 覆盖率阈值 50%）、ESLint、`tsc`、Prettier 与 Vitest。
+`.github/workflows/ci.yml` 在 push / PR 时执行：`pycodestyle`、快速后端测试（不依赖 91 MB Embedding 模型，`app.core` 覆盖率阈值 50%）、四专业检索冒烟（Recall@5 < 90% 即失败）、ESLint、`tsc`、Prettier 与 Vitest。FastEmbed 模型目录已做 CI 缓存。
 
 ### 检索质量评测
 
@@ -251,7 +251,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 - 顶部「知识库」→ 上传 PDF / Word(.docx) / TXT / Markdown / EPUB（单文件默认 ≤ 200MB，可用 `BOOK_MAX_MB` 调整；上传分块落盘，不整体占内存）
 - 上传后后台执行：解析 → 章节/页码感知切片 → bge 向量化 → 入库；列表实时显示进度
-- 可同时勾选计算机科学 / 高等数学 / 大学物理 / 经济学中的任意多个专业，来源标签直接显示专业名；再叠加书籍即为混合检索
+- 可同时勾选计算机科学 / 高等数学 / 大学物理 / 经济学中的任意多个专业，来源标签直接显示专业名；再叠加书籍即为混合检索；弹层底部「确认范围」一键保存并关闭
 - 取消全部专业并只勾选书籍即切换为**纯书架模式**（知识源替换）
 - 书籍仅上传者可见；回答可标注《书名》章节/页码；删除书籍会同步清理向量
 - 扫描版 PDF 自动走**本地 OCR**（RapidOCR + pypdfium2，中英文，无需联网或 API Key；可用 `BOOK_OCR_MODE=off` 关闭）；识别结果按页缓存，重建索引或中断后只补未完成的页；手写体、低清晰度扫描件识别效果有限；单本默认最多 OCR 1000 页（`BOOK_OCR_MAX_PAGES`）；旧版 `.doc` 请另存为 `.docx`
@@ -368,6 +368,8 @@ X-LLM-Model: <可选，覆盖预设模型>
 | GET | `/api/knowledge/search?query=&major=` | 节点搜索（按专业） |
 | GET | `/api/knowledge/node/{id}?major=` | 节点详情（按专业） |
 | GET | `/api/knowledge/stats?major=` | 图谱统计（按专业） |
+| POST | `/api/knowledge/nodes` | 新增节点（teacher）🔐 |
+| POST | `/api/knowledge/edges` | 新增关系（teacher）🔐 |
 | GET | `/health` | 健康检查 |
 | GET | `/api/metrics` | 运行指标（teacher）🔐 |
 
@@ -497,7 +499,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **134 个后端用例 + 10 个前端用例，全部通过**（后端约 26 秒，前端约 3 秒）。
+当前共 **138 个后端用例 + 10 个前端用例，全部通过**（后端约 40 秒，前端约 3 秒）。
 
 覆盖：
 
@@ -517,6 +519,7 @@ python -m pytest tests -v
 - 书架接口（上传、列表、删除、按用户隔离、owner 校验）
 - Embedding（FastEmbed 维度、小写归一化、三级回退、向量库元数据校验）
 - 多专业知识库（规模约束、图谱隔离、`major` 参数、跨专业合并检索与去重）
+- 图谱写接口鉴权（游客 401 / 学生 403 / 教师可写）、专业 ID 白名单校验、对话 `majors` 参数端到端传递
 - 图谱检索与重排序（别名命中、「X的Y」消歧、对比问句多实体召回）
 - 内容安全（提示词注入检测与剥离、高风险代码提示）
 - GZip 与 SSE 流式兼容（`text/event-stream` 不压缩，普通 JSON 仍压缩）

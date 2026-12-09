@@ -160,6 +160,10 @@ async def eval_major(major_id: str) -> tuple[int, int, float]:
 async def main() -> None:
     parser = argparse.ArgumentParser(description="按专业评测 GraphRAG 检索质量")
     parser.add_argument("--major", default="all", choices=["all", *CASES.keys()])
+    parser.add_argument(
+        "--fail-under", type=float, default=0.0,
+        help="总体 Recall@K 低于该值时以退出码 1 结束（供 CI 冒烟使用）",
+    )
     args = parser.parse_args()
 
     # 保证图谱与向量库已就绪（幂等，首次运行会写入教材片段向量）
@@ -173,12 +177,15 @@ async def main() -> None:
         total_hits += hits
         total_cases += total
         mrr_sum += mrr * total
-    if len(majors) > 1:
-        print("\n===== 总计 =====")
-        print("用例数: %d" % total_cases)
-        print("Recall@%d: %.1f%% (%d/%d)" % (
-            TOP_K, total_hits / total_cases * 100, total_hits, total_cases))
-        print("MRR: %.3f" % (mrr_sum / total_cases))
+    print("\n===== 总计 =====")
+    print("用例数: %d" % total_cases)
+    overall_recall = total_hits / float(total_cases)
+    print("Recall@%d: %.1f%% (%d/%d)" % (
+        TOP_K, overall_recall * 100, total_hits, total_cases))
+    print("MRR: %.3f" % (mrr_sum / float(total_cases)))
+    if args.fail_under and overall_recall < args.fail_under:
+        print("❌ Recall@%d 低于阈值 %.0f%%，退出码 1" % (TOP_K, args.fail_under * 100))
+        sys.exit(1)
 
 
 if __name__ == "__main__":

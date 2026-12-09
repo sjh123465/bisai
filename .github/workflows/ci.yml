@@ -30,6 +30,14 @@ jobs:
           tests/test_gzip_sse.py tests/test_jsonio.py tests/test_llm_retry.py
           tests/test_book_parser.py tests/test_sandbox.py
           --cov=app.core --cov-report=term-missing --cov-fail-under=50
+      - name: Cache FastEmbed model
+        uses: actions/cache@v4
+        with:
+          path: backend/data/models
+          key: fastembed-bge-small-zh-v1.5-v1
+      - name: Retrieval smoke（四专业 Recall@5 阈值 90%）
+        working-directory: backend
+        run: python scripts/eval_retrieval.py --fail-under 0.9
 
   frontend:
     runs-on: ubuntu-latest

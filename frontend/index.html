@@ -922,6 +922,11 @@
       <span id="books-upload-hint" class="footnote">支持 PDF / Word(.docx) / TXT / Markdown / EPUB，单文件 ≤ 200MB；扫描版 PDF 自动本地 OCR</span>
     </div>
 
+    <div class="flex items-center justify-between mt-4">
+      <span class="footnote">修改即时保存，确认后关闭</span>
+      <button class="btn btn-primary btn-sm" onclick="closeBooks()">确认范围</button>
+    </div>
+
     <p class="footnote books-privacy">
       检索时只会把命中的片段随当前对话发送给你配置的模型；解析、OCR 与向量化均在本机完成。
       可用 BOOK_OCR_MODE=off 关闭扫描版 OCR。

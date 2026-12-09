@@ -230,7 +230,8 @@ class KnowledgeResult:
 - `EDGES`、`ALIASES` 的键、`VECTOR_DOCS[*].metadata.chapter` 必须引用已存在的节点 ID，启动时只写入两端都存在的边；
 - 已删除/合并的旧节点 ID 写进模块级 `OBSOLETE`，种子启动会从迁移后的旧图谱里清理；
 - 每个专业自动落盘 `data/graphs/<id>.json`、Chroma 集合 `major_<id>`；修改片段文本后需清空该集合或提升 `INDEX_VERSION` 触发重建；
-- 自检：`python scripts/eval_retrieval.py --major <id>`，同时可验证图谱与向量链路。
+- 自检：`python scripts/eval_retrieval.py --major <id>`，同时可验证图谱与向量链路；
+- 图谱写接口 `POST /api/knowledge/nodes|edges` 仅 `teacher` 角色可调用（游客 401、学生 403）；服务层对专业 ID 做白名单校验。
 
 ### 注册新知识源
 

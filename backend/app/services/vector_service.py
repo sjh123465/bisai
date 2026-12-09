@@ -9,6 +9,7 @@ from typing import Optional
 import chromadb
 from app.core.config import get_settings
 from app.core.logger import get_logger
+from app.knowledge.majors import MAJORS
 from app.services.embedding_service import embed_local, embedding_signature
 
 logger = get_logger("vector")
@@ -19,6 +20,8 @@ INDEX_VERSION = "bge512-v3"
 
 class VectorStore:
     def __init__(self, major_id: str = "cs"):
+        if major_id not in MAJORS:
+            raise ValueError(f"未知专业: {major_id}")
         self.cfg = get_settings()
         self.major_id = major_id
         self.collection_name = f"major_{major_id}"
