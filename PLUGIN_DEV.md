@@ -224,6 +224,14 @@ class KnowledgeResult:
 新增专业：在 `backend/app/knowledge/majors/` 下按现有模块格式提供 `ID/NAME/NODES/EDGES/ALIASES/VECTOR_DOCS`，
 并在 `majors/__init__.py` 的 `MAJORS` 中登记即可；图谱、Chroma 集合与知识源会自动按专业生成。
 
+专业数据模块约定：
+
+- 节点规模 50–80，`node_id` 在本专业内唯一；
+- `EDGES`、`ALIASES` 的键、`VECTOR_DOCS[*].metadata.chapter` 必须引用已存在的节点 ID，启动时只写入两端都存在的边；
+- 已删除/合并的旧节点 ID 写进模块级 `OBSOLETE`，种子启动会从迁移后的旧图谱里清理；
+- 每个专业自动落盘 `data/graphs/<id>.json`、Chroma 集合 `major_<id>`；修改片段文本后需清空该集合或提升 `INDEX_VERSION` 触发重建；
+- 自检：`python scripts/eval_retrieval.py --major <id>`，同时可验证图谱与向量链路。
+
 ### 注册新知识源
 
 1. 在 `backend/app/knowledge/` 下实现 `KnowledgeSource`；

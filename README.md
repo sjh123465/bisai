@@ -164,7 +164,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前测试集 **125 项**（后端），另有前端 Vitest 10 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **134 项**（后端），另有前端 Vitest 10 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -445,7 +445,8 @@ X-LLM-Model: <可选，覆盖预设模型>
 - 专业知识库与用户书架都实现 `KnowledgeSource` 协议，由 `KnowledgeRouter` 并行检索、去重、按余弦分融合。
 - 专业源 ID 为 `major:cs` / `major:math` / `major:physics` / `major:econ`，名称直接使用专业名；书架源（`books`）只提供用户书籍片段。
 - 请求只传 `books` 时即进入**替换模式**，不查专业知识库；多专业与 `books` 同时存在即为混合模式；旧客户端的 `builtin` 自动映射到 `major:cs`。
-- 新增知识源（Obsidian/Notion/网页语料等）：实现协议并在 `app/knowledge/registry.py` 注册，无需改 Agent 与前端。
+- 新增专业：在 `app/knowledge/majors/` 新建数据模块（`ID/NAME/NODES/EDGES/ALIASES/VECTOR_DOCS`）并在 `majors/__init__.py` 的 `MAJORS` 登记即可；每个专业 50–80 个节点，边、别名、片段的 `chapter` 必须引用存在的节点，已删除的旧节点写入 `OBSOLETE` 由启动种子清理。
+- 新增其他知识源（Obsidian/Notion/网页语料等）：实现协议并在 `app/knowledge/registry.py` 注册，无需改 Agent 与前端。
 - 用户书籍按 `user_books_<sha1(username)>` 分 collection 存储，`book_id` 元数据过滤；接口层校验 owner。
 
 ---
@@ -496,7 +497,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **125 个后端用例 + 10 个前端用例，全部通过**（后端约 18 秒，前端约 3 秒）。
+当前共 **134 个后端用例 + 10 个前端用例，全部通过**（后端约 26 秒，前端约 3 秒）。
 
 覆盖：
 
@@ -515,7 +516,7 @@ python -m pytest tests -v
 - 扫描版 PDF 的 OCR 回退（页级识别与文字合并）
 - 书架接口（上传、列表、删除、按用户隔离、owner 校验）
 - Embedding（FastEmbed 维度、小写归一化、三级回退、向量库元数据校验）
-- 知识源路由（内置 / 书架 / 组合检索与去重）
+- 多专业知识库（规模约束、图谱隔离、`major` 参数、跨专业合并检索与去重）
 - 图谱检索与重排序（别名命中、「X的Y」消歧、对比问句多实体召回）
 - 内容安全（提示词注入检测与剥离、高风险代码提示）
 - GZip 与 SSE 流式兼容（`text/event-stream` 不压缩，普通 JSON 仍压缩）
