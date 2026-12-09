@@ -162,6 +162,7 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 8080
 
 ```bash
 cd backend
+python -m ruff check app tests scripts
 python -m pytest tests -v
 ```
 
