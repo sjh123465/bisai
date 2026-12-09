@@ -6,7 +6,7 @@
  * 本模块只操作 UI 与 localStorage，检索逻辑由后端 KnowledgeRouter 完成。
  */
 import { escapeHtml } from '../core/render.js';
-import { showSkeleton } from '../components/ui.js';
+import { showSkeleton, showToast, openModal, closeModal } from '../components/ui.js';
 import {
   getKnowledgeScope,
   saveKnowledgeScope,
@@ -229,7 +229,7 @@ function _schedulePoll() {
 
 export async function openBooks() {
   _modalOpen = true;
-  document.getElementById('books-modal')?.classList.remove('hidden');
+  openModal('books-modal');
   _clearMsg();
   await _loadMajors();
   _renderScope();
@@ -241,11 +241,12 @@ export async function openBooks() {
 export function closeBooks() {
   _modalOpen = false;
   clearTimeout(_pollTimer);
-  document.getElementById('books-modal')?.classList.add('hidden');
+  closeModal('books-modal');
 }
 
-/** 确认当前知识范围：勾选时已即时保存，这里只关闭弹层。 */
+/** 确认当前知识范围：勾选时已即时保存，这里提示并关闭弹层。 */
 export function confirmScope() {
+  showToast('知识范围：' + _scopeLabel(), 'success', 2000);
   closeBooks();
 }
 

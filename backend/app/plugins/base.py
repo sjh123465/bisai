@@ -5,7 +5,7 @@
 - 判题器必须能在不调用 LLM 的情况下执行；LLM 只在“出题时生成判题方案”阶段参与。
 - 题目快照里保存 grading_plan，之后按方案做确定性判分，保证可复现。
 """
-from typing import Any, ClassVar, Literal, Optional, Protocol
+from typing import Any, ClassVar, Literal, Protocol
 
 from pydantic import BaseModel, Field
 

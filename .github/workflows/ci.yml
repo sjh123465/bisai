@@ -16,28 +16,29 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: Install dependencies
-        run: pip install -r backend/requirements.txt
+        run: pip install -r backend/requirements.txt ruff
+      - name: Ruff
+        working-directory: backend
+        run: python -m ruff check app tests scripts
       - name: Style check
         working-directory: backend
         run: python -m pycodestyle app tests
-      - name: Fast tests（不依赖 91MB Embedding 模型）
-        working-directory: backend
-        run: >
-          python -m pytest
-          tests/test_ast.py tests/test_bkt.py tests/test_plan_grader.py
-          tests/test_question_variation.py tests/test_safety.py tests/test_security.py
-          tests/test_agent_chat.py tests/test_ratelimit.py tests/test_sse_stream.py
-          tests/test_gzip_sse.py tests/test_jsonio.py tests/test_llm_retry.py
-          tests/test_book_parser.py tests/test_sandbox.py
-          --cov=app.core --cov-report=term-missing --cov-fail-under=50
       - name: Cache FastEmbed model
         uses: actions/cache@v4
         with:
           path: backend/data/models
           key: fastembed-bge-small-zh-v1.5-v1
+      - name: Tests + coverage
+        working-directory: backend
+        run: python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=65
       - name: Retrieval smoke（四专业 Recall@5 阈值 90%）
         working-directory: backend
         run: python scripts/eval_retrieval.py --fail-under 0.9
+      - name: Dependency audit（pip，告警不阻断）
+        continue-on-error: true
+        run: |
+          pip install pip-audit
+          pip-audit -r backend/requirements.txt
 
   frontend:
     runs-on: ubuntu-latest
@@ -52,3 +53,4 @@ jobs:
       - run: npm run typecheck
       - run: npm run format:check
       - run: npm run test:unit
+      - run: npm audit --audit-level=high

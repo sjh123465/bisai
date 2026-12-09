@@ -1,6 +1,5 @@
 """认证与权限单元测试"""
 import time
-import pytest
 from app.core.security import (
     hash_password, verify_password, create_token, decode_token,
 )

@@ -6,7 +6,6 @@ P(掌握) = P(T) / (P(T) + P(F))，其中 T = 答对次数加权，F = 答错次
 """
 import json
 import os
-from typing import Optional
 from app.core.config import get_settings
 from app.core.jsonio import atomic_write_json, path_lock
 from app.core.logger import get_logger
@@ -165,7 +164,7 @@ class BKTService:
     def get_class_heatmap(self) -> dict:
         """全班薄弱热力图（教师端用）"""
         aggregate: dict[str, list[float]] = {}
-        for sid, concepts in self._data.items():
+        for _sid, concepts in self._data.items():
             for cid, score in concepts.items():
                 aggregate.setdefault(cid, []).append(score)
         return {

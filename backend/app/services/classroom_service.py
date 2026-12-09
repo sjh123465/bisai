@@ -93,7 +93,7 @@ def _parse_dt(value: Optional[str]) -> Optional[datetime]:
     try:
         dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
-        raise ClassroomError("截止时间格式不正确，需使用 ISO 时间")
+        raise ClassroomError("截止时间格式不正确，需使用 ISO 时间") from None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt
@@ -297,7 +297,7 @@ class ClassroomStore:
             try:
                 q = Question.model_validate(raw)
             except ValidationError as e:
-                raise ClassroomError(f"第 {idx + 1} 题结构不合法: {e}")
+                raise ClassroomError(f"第 {idx + 1} 题结构不合法: {e}") from e
             if not q.question:
                 raise ClassroomError(f"第 {idx + 1} 题缺少题干")
             validated_questions.append(q.model_dump(mode="json"))
@@ -477,7 +477,7 @@ class ClassroomStore:
                 try:
                     q = Question.model_validate(raw)
                 except ValidationError as e:
-                    raise ClassroomError(f"题目快照损坏: {e}", 500)
+                    raise ClassroomError(f"题目快照损坏: {e}", 500) from e
                 raw_answer = answers.get(q.id, "")
                 answer_text = "" if raw_answer is None else str(raw_answer)
                 if q.type == "code":
@@ -551,7 +551,7 @@ class ClassroomStore:
             try:
                 q = Question.model_validate(raw)
             except ValidationError as e:
-                raise ClassroomError(f"题目快照损坏: {e}", 500)
+                raise ClassroomError(f"题目快照损坏: {e}", 500) from e
 
         payload = get_grade().grade(q, answer=answer or "", code=code or "")
         # details 里含有 answer_key 等内部判题信息，不能下发给学生。
@@ -574,7 +574,7 @@ class ClassroomStore:
             try:
                 score = float(score)
             except (TypeError, ValueError):
-                raise ClassroomError("分数格式不正确")
+                raise ClassroomError("分数格式不正确") from None
             sub.teacher_override = max(0.0, min(100.0, score))
             if feedback:
                 sub.results.append({

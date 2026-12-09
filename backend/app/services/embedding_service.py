@@ -155,5 +155,5 @@ async def cosine_sim_remote(query: str, candidates: list[str], config: LLMConfig
     q_vec = all_vecs[0]
     scores = []
     for c_vec in all_vecs[1:]:
-        scores.append(sum(a * b for a, b in zip(q_vec, c_vec)))
+        scores.append(sum(a * b for a, b in zip(q_vec, c_vec, strict=False)))
     return scores

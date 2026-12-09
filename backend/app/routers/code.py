@@ -1,7 +1,7 @@
 """代码分析 & 沙箱执行路由"""
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import List
 from app.services.ast_service import analyze_code, features_to_text
 from app.services.sandbox_service import execute_python, run_test_cases
 

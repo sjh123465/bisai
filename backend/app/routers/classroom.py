@@ -71,7 +71,7 @@ async def create_class(req: CreateClassRequest, user: dict = Depends(require_rol
         raise HTTPException(
             status_code=500,
             detail="创建班级失败：请检查后端 data 目录是否可写，以及 classroom.json 是否损坏",
-        )
+        ) from e
 
 
 @router.get("/classes")
@@ -118,7 +118,7 @@ async def create_assignment(
         generated = await exam.generate_paper(req.concepts, req.count, req.qtypes, difficulty)
     except Exception as e:
         logger.error(f"作业生成失败: {e}")
-        raise HTTPException(status_code=400, detail=f"作业生成失败: {e}")
+        raise HTTPException(status_code=400, detail=f"作业生成失败: {e}") from e
 
     questions = generated.get("questions") or []
     if not questions:
@@ -224,7 +224,7 @@ async def class_report(
         resp = await LLMService(config).chat(messages, temperature=0.3)
         report = (resp.get("choices") or [{}])[0].get("message", {}).get("content", "")
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"报告生成失败: {e}")
+        raise HTTPException(status_code=400, detail=f"报告生成失败: {e}") from e
     return {"report": report or "AI 未返回有效报告。", "dashboard": stats}
 
 
@@ -256,7 +256,7 @@ async def submit_assignment(
         _raise(e)
     except Exception as e:
         logger.error(f"作业判分失败: {e}")
-        raise HTTPException(status_code=400, detail=f"判分失败: {e}")
+        raise HTTPException(status_code=400, detail=f"判分失败: {e}") from e
 
 
 @router.post("/assignments/{assignment_id}/retry")
@@ -274,4 +274,4 @@ async def retry_assignment_question(
         _raise(e)
     except Exception as e:
         logger.error(f"错题重做判分失败: {e}")
-        raise HTTPException(status_code=400, detail=f"判分失败: {e}")
+        raise HTTPException(status_code=400, detail=f"判分失败: {e}") from e

@@ -22,7 +22,7 @@ async def register(body: Credentials):
     try:
         user = get_user_store().create(body.username.strip(), body.password, "student")
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return {
         "token": create_token(body.username.strip(), user["role"]),
         "username": body.username.strip(),

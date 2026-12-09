@@ -29,11 +29,18 @@ logger = get_logger("agent")
 MAX_TOOL_ROUNDS = 3
 # 思考状态旁路哨兵：以它开头的片段不进入正文，由路由层拦截为 SSE status 事件
 STATUS_SENTINEL = "\x00STATUS\x00"
+# 检索来源旁路哨兵：知识工具执行后下发，前端渲染为「参考来源」折叠区
+SOURCES_SENTINEL = "\x00SOURCES\x00"
 
 
 def _status(stage: str, detail: str = "") -> str:
     """构造一条旁路状态事件（不会展示给学生，仅供前端渲染思考进度）"""
     return STATUS_SENTINEL + json.dumps({"stage": stage, "detail": detail}, ensure_ascii=False)
+
+
+def _sources(items: list[dict]) -> str:
+    """构造一条检索来源事件（同样不进入正文）"""
+    return SOURCES_SENTINEL + json.dumps({"items": items}, ensure_ascii=False)
 
 
 def _format_profile_context(profile: Optional[dict]) -> str:
@@ -230,6 +237,7 @@ class AgentService:
                 logger.warning(f"读取书架书籍名称失败: {e}")
         self.knowledge = get_knowledge_router()
         self.exam = get_exam(config)
+        self._last_sources: list[dict] = []
 
     # ---------- 多轮对话压缩 ----------
     async def _summarize_history(self, history: list[dict]) -> str:
@@ -248,6 +256,21 @@ class AgentService:
             logger.error(f"历史摘要失败: {e}")
             return f"（摘要失败，共 {len(history)} 轮历史对话）"
 
+    @staticmethod
+    def _collect_sources(result) -> list[dict]:
+        """把检索结果压成前端可展示的来源列表（专业名 / 书名 + 章节）。"""
+        items: list[dict] = []
+        seen = set()
+        for chunk in result.chunks[:8]:
+            name = chunk.source_name or "知识库"
+            source = (chunk.metadata or {}).get("source", "")
+            key = (name, source)
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append({"name": name, "source": source, "type": chunk.source_type})
+        return items
+
     # ---------- 工具执行 ----------
     async def _run_tool(self, tool_name: str, args: dict, profile: Optional[dict] = None) -> str:
         logger.info(f"🔧 执行工具: {tool_name} | args={json.dumps(args, ensure_ascii=False)[:200]}")
@@ -262,6 +285,7 @@ class AgentService:
                     config=self.llm.config,
                     top_k=5,
                 )
+                self._last_sources = self._collect_sources(retrieved)
                 ctx = self.knowledge.format_for_llm(retrieved, max_chunks=5)
                 return ctx or "（知识库未检索到相关内容）"
 
@@ -320,7 +344,7 @@ class AgentService:
                 )
 
                 path_lines = []
-                for cid, m, wc, w in weak:
+                for cid, m, wc, _w in weak:
                     node = graph.get_node(cid)
                     if not node:
                         matches = graph.search_nodes(cid, top_k=1)
@@ -534,6 +558,9 @@ class AgentService:
                     "content": tool_result,
                 })
                 yield _status("tool_done", f"工具 {func_name} 执行完成")
+                if func_name == "search_knowledge" and self._last_sources:
+                    yield _sources(self._last_sources)
+                    self._last_sources = []
                 yield f"\n> *📎 工具 `{func_name}` 返回结果已获取*\n\n"
 
             # 若有工具失败 → 不再进入下一轮工具调度，直接基于已有信息回答

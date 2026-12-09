@@ -355,7 +355,6 @@ class PlanBasedGrader:
             score = 0.0
 
         style_scores = [r.score for r in results if r.id == "pep8"]
-        bugs = notes[:5]
         suggestions = []
         if ast_feats.possible_infinite_loop:
             suggestions.append("检查 while 循环的退出条件，避免死循环")

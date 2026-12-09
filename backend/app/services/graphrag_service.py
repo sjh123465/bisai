@@ -126,7 +126,7 @@ class GraphRAGService:
             scores = await cosine_sim_remote(query, texts, config)
             if scores and len(scores) == len(candidates):
                 reranked = sorted(
-                    zip(candidates, scores), key=lambda x: -x[1]
+                    zip(candidates, scores, strict=False), key=lambda x: -x[1]
                 )
                 logger.info(f"🔁 Reranker(embedding-3): {len(candidates)} 候选已重排")
                 return [c for c, _ in reranked]

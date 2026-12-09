@@ -1,0 +1,13 @@
+target-version = "py311"
+line-length = 120
+extend-exclude = ["data"]
+
+[lint]
+# E/F：语法与 pyflakes 级错误；B：常见 bugbear 模式。
+# E501 交给现有 pycodestyle（max-line-length=120），B008 是 FastAPI Depends 的固定写法。
+select = ["E", "F", "B"]
+ignore = ["B008", "E501"]
+
+[lint.per-file-ignores]
+# 评测/预热脚本需要先调整 sys.path 再导入 app
+"scripts/*.py" = ["E402"]

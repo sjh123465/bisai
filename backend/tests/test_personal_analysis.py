@@ -1,9 +1,6 @@
 """个人学情分析接口 / Prompt 测试（不调用真实 LLM）"""
 from app.routers.analysis import (
-    ConceptStat,
     PersonalAnalysisRequest,
-    SeriesPoint,
-    TrendPoint,
     build_personal_analysis_prompt,
 )
 

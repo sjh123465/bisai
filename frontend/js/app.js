@@ -29,7 +29,35 @@ import { loadTeacher } from './features/analytics.js';
 import { loadExamConcepts } from './features/exam.js';
 // 语音模块只注册 window.toggleVoiceInput（由 HTML 内联 onclick 调用），无需命名导入
 import './features/voice.js';
-import { showToast } from './components/ui.js';
+import { showToast, openModal, closeModal } from './components/ui.js';
+
+// ---------- 主题：深色 / 浅色（localStorage 优先，其次跟随系统） ----------
+const THEME_KEY = 'cm_theme';
+
+function _preferredTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === 'dark' || saved === 'light') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyTheme(theme) {
+  const mode = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', mode);
+  const label = document.getElementById('theme-label');
+  if (label) label.textContent = mode === 'dark' ? '浅色' : '深色';
+  document.querySelector('#btn-theme use')?.setAttribute('href', mode === 'dark' ? '#i-sun' : '#i-moon');
+  document.querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', mode === 'dark' ? '#161513' : '#F6F2E9');
+}
+
+function toggleTheme() {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  localStorage.setItem(THEME_KEY, next);
+  applyTheme(next);
+}
+
+applyTheme(_preferredTheme());
+window.toggleTheme = toggleTheme;
 
   marked.setOptions({
     breaks: true,
@@ -118,10 +146,10 @@ import { showToast } from './components/ui.js';
   function openLogin() {
     const msg = document.getElementById('login-msg');
     if (msg) { msg.textContent = ''; msg.className = 'hidden'; }
-    document.getElementById('login-modal').classList.remove('hidden');
+    openModal('login-modal');
     setTimeout(() => document.getElementById('login-user').focus(), 100);
   }
-  function closeLogin() { document.getElementById('login-modal').classList.add('hidden'); }
+  function closeLogin() { closeModal('login-modal'); }
 
   function showLoginHint(msg) {
     openLogin();

@@ -214,7 +214,7 @@ class ExamService:
             async with sem:
                 return await self.generate_question(concept, qtype, difficulty)
 
-        tasks = [_bounded(c, t) for c, t in zip(concepts[:count], qtypes[:count])]
+        tasks = [_bounded(c, t) for c, t in zip(concepts[:count], qtypes[:count], strict=False)]
         questions = await asyncio.gather(*tasks)
         valid = [q for q in questions if q and "error" not in q]
         logger.info(f"📄 试卷生成: 成功 {len(valid)}/{count} 题")
@@ -254,7 +254,7 @@ def _extract_json(text: str) -> dict:
     try:
         obj, _ = json.JSONDecoder().raw_decode(text[start:])
     except json.JSONDecodeError as e:
-        raise ValueError(f"JSON 解析失败: {e}")
+        raise ValueError(f"JSON 解析失败: {e}") from e
     if not isinstance(obj, dict):
         raise ValueError("LLM 返回的 JSON 不是对象")
     return obj
@@ -315,7 +315,7 @@ def _normalize_question(raw: dict, concept_name: str, concept_id: str, difficult
     try:
         question = Question.model_validate(data)
     except ValidationError as e:
-        raise ValueError(f"题目结构不合法: {e}")
+        raise ValueError(f"题目结构不合法: {e}") from e
 
     if plan is None or not plan.criteria:
         plan = build_default_plan(question)

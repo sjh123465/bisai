@@ -1,7 +1,5 @@
 """CodeMentor 主入口 — FastAPI 应用"""
 import os
-import time
-import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI

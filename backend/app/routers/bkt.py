@@ -5,7 +5,6 @@
 """
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional
 from app.services.bkt_service import get_bkt
 
 router = APIRouter(prefix="/api/bkt", tags=["学情追踪"])

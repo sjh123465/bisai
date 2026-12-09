@@ -6,7 +6,13 @@
 <title>CodeMentor · 计算机助学</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='10' fill='%23A8442E'/%3E%3Ctext x='50' y='72' font-size='58' text-anchor='middle' fill='%23FBF8F1' font-family='Georgia,serif'%3EC%3C/text%3E%3C/svg%3E">
 <link rel="manifest" href="./manifest.json">
-<meta name="theme-color" content="#253646">
+<link rel="apple-touch-icon" href="./icon.svg">
+<meta name="theme-color" content="#F6F2E9">
+<meta property="og:title" content="CodeMentor · 多学科助学">
+<meta property="og:description" content="四专业知识图谱 + GraphRAG 问答：计算机科学、高等数学、大学物理、经济学。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="./icon.svg">
+<meta name="twitter:card" content="summary">
 
 <!-- ===== 依赖本地化：优先加载 frontend/vendor（零外网依赖），失败才回落 CDN ===== -->
 <link rel="preload" href="./vendor/tailwind.min.js" as="script">
@@ -153,6 +159,8 @@
   <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-graph" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="m7.7 7 3 8M16.3 7l-3 8"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V7a3 3 0 0 1 3-3h7a8 8 0 0 1 8 8Z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></symbol>
   <symbol id="i-practice" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
@@ -181,6 +189,10 @@
           <span>连接中</span>
         </span>
         <span id="user-chip" class="user-chip hidden"></span>
+        <button id="btn-theme" onclick="toggleTheme()" title="切换深色 / 浅色" class="btn btn-ghost btn-sm" aria-label="切换深色模式">
+          <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-moon"></use></svg>
+          <span id="theme-label">深色</span>
+        </button>
         <button id="btn-books" onclick="openBooks()" title="知识范围：计算机科学" class="btn btn-ghost btn-sm">
           <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-book"></use></svg>
           <span>知识库</span>
@@ -294,6 +306,7 @@
           <button onclick="toggleVoiceInput()" id="voice-btn" title="语音提问（Chrome / Edge，需允许麦克风）" class="icon-btn">
             <svg class="cm-icon" aria-hidden="true"><use href="#i-mic"></use></svg>
           </button>
+          <button onclick="stopStreaming()" id="stop-btn" class="hidden" title="停止生成并保留已生成内容">停止</button>
           <button onclick="sendMessage()" id="send-btn" class="flex items-center justify-center gap-2">
             <svg class="cm-icon" aria-hidden="true"><use href="#i-send"></use></svg>
             <span>发送</span>
@@ -443,6 +456,7 @@
       </div>
       <div id="graph-tooltip" class="graph-tooltip hidden pointer-events-none"></div>
       <svg id="graph-svg" width="100%" aria-label="知识图谱"></svg>
+      <div id="graph-detail" class="graph-detail hidden" role="status" aria-live="polite"></div>
     </div>
 
     <!-- ==================== 学情 ==================== -->
@@ -895,11 +909,13 @@
 </div>
 
 <!-- ============ 知识库 · 我的书架 ============ -->
-<div id="books-modal" class="modal-overlay hidden" style="z-index:118" onclick="if(event.target===this)closeBooks()">
+<div id="books-modal" class="modal-overlay hidden" style="z-index:118"
+     role="dialog" aria-modal="true" aria-labelledby="books-modal-title"
+     onclick="if(event.target===this)closeBooks()">
   <div class="modal-panel books-modal-panel">
     <div class="modal-head">
       <div>
-        <h2 class="modal-title">知识库 · 知识范围</h2>
+        <h2 id="books-modal-title" class="modal-title">知识库 · 知识范围</h2>
         <p class="modal-sub">可同时勾选多个专业知识库，并叠加自己上传的书籍。书籍只对本人生效，原文保存在本机服务端，不会上传到第三方。</p>
       </div>
       <button onclick="closeBooks()" class="modal-close" aria-label="关闭">
@@ -935,11 +951,13 @@
 </div>
 
 <!-- ============ 登录弹窗 ============ -->
-<div id="login-modal" class="modal-overlay hidden" style="z-index:100" onclick="if(event.target===this)closeLogin()">
+<div id="login-modal" class="modal-overlay hidden" style="z-index:100"
+     role="dialog" aria-modal="true" aria-labelledby="login-modal-title"
+     onclick="if(event.target===this)closeLogin()">
   <div class="modal-panel modal-sm">
     <div class="modal-head">
       <div>
-        <h2 class="modal-title">登录 CodeMentor</h2>
+        <h2 id="login-modal-title" class="modal-title">登录 CodeMentor</h2>
         <p class="modal-sub">教师查看班级学情，学生完成统一作业与个性化练习。</p>
       </div>
       <button onclick="closeLogin()" class="modal-close" aria-label="关闭">

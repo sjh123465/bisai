@@ -15,6 +15,7 @@ import { parseSseStream } from '../core/sse.js';
 
 let chatHistory = [];
 let isStreaming = false;
+let streamAbort = null;
 const chatTopics = new Map(); // nodeId -> {name, hits}
 
 /** 当前是否正在流式回答（清空对话等操作需要判断） */
@@ -71,12 +72,18 @@ async function _runAssistantTurn(turn) {
   if (isStreaming) return;
   const { message, code, userTime } = turn;
   isStreaming = true;
+  const stopBtn = document.getElementById('stop-btn');
   document.getElementById('send-btn').disabled = true;
+  stopBtn?.classList.remove('hidden');
+
+  const controller = new AbortController();
+  streamAbort = controller;
 
   const aiWrap = addMessage('assistant', '', true);
   const statusBox = attachStatusBox(aiWrap);
   const startedAt = performance.now();
   let buffer = '';
+  let pendingSources = [];
   let streamOpened = false;
   let ended = false;
 
@@ -84,6 +91,7 @@ async function _runAssistantTurn(turn) {
     const resp = await fetch(API + '/chat/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
       body: JSON.stringify({
         message,
         code: code || null,
@@ -112,11 +120,14 @@ async function _runAssistantTurn(turn) {
       } else if (data.type === 'chunk') {
         buffer += data.content;
         updateMessage(aiWrap, buffer, true);
+      } else if (data.type === 'sources') {
+        pendingSources = Array.isArray(data.items) ? data.items : [];
       } else if (data.type === 'end') {
         ended = true;
         updateMessage(aiWrap, buffer, false);
         collapseStatus(statusBox);
         trackTopics(buffer);
+        _renderSources(aiWrap, pendingSources);
         _markElapsed(aiWrap, performance.now() - startedAt);
       }
     }
@@ -129,19 +140,56 @@ async function _runAssistantTurn(turn) {
     appendChatTurn(message, buffer, userTime, new Date().toISOString());
   } catch (e) {
     collapseStatus(statusBox);
-    const interrupted = streamOpened;
-    const detail = interrupted && buffer
-      ? `已收到 ${buffer.length} 字，连接提前中断（${e.message}）`
-      : e.message;
-    const tip = interrupted
-      ? '可以点击下方「重试」重新生成本次回答。'
-      : '请确认后端已启动，并在右上角「配置模型」中填写你自己的远程 API Key';
-    updateMessage(aiWrap, `${interrupted ? '回答中断' : '请求失败'}：${detail}\n\n${tip}`, false);
-    _attachRetry(aiWrap, turn);
+    if (controller.signal.aborted) {
+      updateMessage(aiWrap, `${buffer || '（已停止）'}\n\n_已停止生成_`, false);
+      _attachRetry(aiWrap, turn);
+    } else {
+      const interrupted = streamOpened;
+      const detail = interrupted && buffer
+        ? `已收到 ${buffer.length} 字，连接提前中断（${e.message}）`
+        : e.message;
+      const tip = interrupted
+        ? '可以点击下方「重试」重新生成本次回答。'
+        : '请确认后端已启动，并在右上角「配置模型」中填写你自己的远程 API Key';
+      updateMessage(aiWrap, `${interrupted ? '回答中断' : '请求失败'}：${detail}\n\n${tip}`, false);
+      _attachRetry(aiWrap, turn);
+    }
   } finally {
     isStreaming = false;
+    streamAbort = null;
+    stopBtn?.classList.add('hidden');
     document.getElementById('send-btn').disabled = false;
   }
+}
+
+/** 用户主动停止生成：中断 SSE，保留已生成内容。 */
+export function stopStreaming() {
+  if (!isStreaming) return;
+  streamAbort?.abort();
+}
+
+/** 在回答下方渲染可折叠的参考来源（专业 / 书籍 + 教材章节）。 */
+function _renderSources(wrap, items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const host = wrap.querySelector('.flex-1') || wrap;
+  if (host.querySelector('.msg-sources')) return;
+
+  const details = document.createElement('details');
+  details.className = 'msg-sources mt-2';
+  const summary = document.createElement('summary');
+  summary.className = 'text-[11px] text-slate-500 cursor-pointer';
+  summary.textContent = `参考来源（${items.length}）`;
+  const list = document.createElement('div');
+  list.className = 'mt-1 flex flex-wrap gap-1.5';
+  for (const item of items) {
+    const chip = document.createElement('span');
+    chip.className = 'graph-chip';
+    chip.title = item.type === 'book' ? '来自我的书架' : '来自专业知识库';
+    chip.textContent = item.source ? `${item.name} · ${item.source}` : item.name;
+    list.appendChild(chip);
+  }
+  details.append(summary, list);
+  host.appendChild(details);
 }
 
 /** 在消息末尾追加「用时 x.x 秒」（气泡下方，移动端也可见） */
@@ -232,6 +280,7 @@ export function clearTopics() {
 
 Object.assign(window, {
   sendMessage,
+  stopStreaming,
   sendQuick,
   startFromCard,
   trackTopics,

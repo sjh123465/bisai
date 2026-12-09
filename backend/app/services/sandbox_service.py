@@ -9,9 +9,7 @@ Docker 隔离参数：无网络、128MB 内存、0.5 CPU、64 进程数上限、
 import subprocess
 import sys
 import os
-import io
 import tempfile
-import contextlib
 from typing import Optional
 from dataclasses import dataclass
 from app.core.config import get_settings

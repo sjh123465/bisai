@@ -147,8 +147,8 @@ def main():
             print(f"  跳过 {sid}: {e}")
 
     print("\n✅ 演示数据就绪")
-    print(f"   教师: teacher / 123456")
-    print(f"   学生: student / 123456（保留未提交统一作业，便于现场作答）")
+    print("   教师: teacher / 123456")
+    print("   学生: student / 123456（保留未提交统一作业，便于现场作答）")
     print(f"   班级邀请码: {cls['join_code']}")
     print("   打开前端 → 配置自己的模型 Key（仅用于 AI 对话/出题）→ 登录体验")
 

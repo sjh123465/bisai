@@ -105,7 +105,6 @@ class MultimodalService:
                         logger.info(f"✅ 多模态成功: {model}")
                         return {"ok": True, "answer": answer, "model": model}
 
-                    err = resp.text[:200]
                     last_err = f"{model} -> {resp.status_code}"
                     logger.warning(f"多模态模型 {model} 不可用({resp.status_code})，尝试下一个")
 

@@ -92,6 +92,12 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
 
     try {
       const resp = await fetch(API + '/knowledge/graph?major=' + encodeURIComponent(major));
+      // 条件请求命中 ETag：沿用已渲染数据
+      if (resp.status === 304) {
+        if (!painted) statsEl.textContent = '图谱未变化';
+        loader.classList.add('hidden');
+        return;
+      }
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const fresh = await resp.json();
       // 加载期间用户切了专业，丢弃过期响应
@@ -141,6 +147,10 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     paradigm:   '#A8442E',
     concept:    '#3E5C76',
   };
+  const categoryLabels = {
+    chapter: '章节', structure: '数据结构', algorithm: '算法',
+    operation: '操作', paradigm: '范式', concept: '概念',
+  };
 
   /**
    * 力导向布局渲染知识图谱（边 → 圆 → 标签 三层，避免标签被节点遮挡）。
@@ -152,6 +162,10 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     const width = svg.clientWidth || 900;
     // 用实际渲染高度，避免布局按 600px 计算导致底部节点被容器裁掉
     const height = svg.clientHeight || 600;
+    const css = getComputedStyle(document.documentElement);
+    const paperRaised = css.getPropertyValue('--paper-raised').trim() || '#FBF8F1';
+    const inkColor = css.getPropertyValue('--ink').trim() || '#1F1D1A';
+    const lineColor = css.getPropertyValue('--line').trim() || '#DDD5C6';
     svg.innerHTML = '';
 
     // 为每个节点分配位置（圆形布局 + 轻微随机偏移）
@@ -249,7 +263,6 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     // 渲染节点：分两层绘制 —— 先画全部圆形，再统一画全部标签
     // 这样任何节点的圆都不会盖住其他节点的文字
     const nodeEls = {};
-    const catLabels = {chapter:'章节', structure:'数据结构', algorithm:'算法', operation:'操作', paradigm:'范式', concept:'概念'};
 
     // ---- 第一层：圆形节点 ----
     for (const n of nodes) {
@@ -258,7 +271,7 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       circle.setAttribute('cx', n.x); circle.setAttribute('cy', n.y);
       circle.setAttribute('r', n.r);
       circle.setAttribute('fill', color);
-      circle.setAttribute('stroke', 'rgba(251,248,241,0.95)');
+      circle.setAttribute('stroke', paperRaised);
       circle.setAttribute('stroke-width', 1.2);
       circle.setAttribute('class', 'graph-node');
       circle.setAttribute('data-id', n.id);
@@ -266,7 +279,7 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       circle.setAttribute('data-category', n.category);
       // 原生 SVG tooltip（hover 显示类型和连接度）
       const deg = degree[n.id] || 0;
-      circle.innerHTML = `<title>${escapeHtml(n.name)}\n类型：${escapeHtml(catLabels[n.category] || n.category)}\n连接度：${deg}</title>`;
+      circle.innerHTML = `<title>${escapeHtml(n.name)}\n类型：${escapeHtml(categoryLabels[n.category] || n.category)}\n连接度：${deg}</title>`;
       circle.onmouseenter = (ev) => {
         circle.setAttribute('stroke', '#A8442E');
         circle.setAttribute('stroke-width', 2);
@@ -274,11 +287,11 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
         Object.values(nodeEls).forEach(ne => {
           if (ne.circle) ne.circle.style.opacity = ne.circle.dataset.category === n.category ? '1' : '0.28';
         });
-        showGraphTooltip(ev, n, deg, catLabels);
+        showGraphTooltip(ev, n, deg, categoryLabels);
       };
-      circle.onmousemove = (ev) => showGraphTooltip(ev, n, deg, catLabels);
+      circle.onmousemove = (ev) => showGraphTooltip(ev, n, deg, categoryLabels);
       circle.onmouseleave = () => {
-        circle.setAttribute('stroke', 'rgba(251,248,241,0.95)');
+        circle.setAttribute('stroke', paperRaised);
         circle.setAttribute('stroke-width', 1.2);
         Object.values(nodeEls).forEach(ne => {
           if (ne.circle) ne.circle.style.opacity = '1';
@@ -287,7 +300,7 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       };
       circle.onclick = () => {
         if (graphJustDragged) { graphJustDragged = false; return; }
-        window.sendQuick(n.name);
+        showGraphDetail(n);
       };
       svg.appendChild(circle);
       nodeEls[n.id] = {circle, text: null, category: n.category};
@@ -302,7 +315,7 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
         circle.setAttribute('stroke-width', 2);
       });
       circle.addEventListener('pointerleave', () => {
-        circle.setAttribute('stroke', 'rgba(251,248,241,0.95)');
+        circle.setAttribute('stroke', paperRaised);
         circle.setAttribute('stroke-width', 1.2);
       });
     }
@@ -360,8 +373,8 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       bg.setAttribute('x', box.x); bg.setAttribute('y', box.y);
       bg.setAttribute('width', w); bg.setAttribute('height', h);
       bg.setAttribute('rx', 2);
-      bg.setAttribute('fill', 'rgba(251,248,241,0.92)');
-      bg.setAttribute('stroke', '#DDD5C6');
+      bg.setAttribute('fill', paperRaised);
+      bg.setAttribute('stroke', lineColor);
       bg.setAttribute('stroke-width', 0.6);
       bg.setAttribute('class', 'graph-label-bg');
       svg.appendChild(bg);
@@ -371,6 +384,7 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       text.setAttribute('y', box.y + h / 2 + 4);
       text.setAttribute('class', 'graph-node label');
       text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('fill', inkColor);
       text.textContent = label;
       svg.appendChild(text);
       nodeEls[n.id].text = text;
@@ -418,6 +432,44 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     initGraphZoom(svg, width, height);
     applyGraphFilter();
     applyLabelDensity();
+  }
+
+  /** 点击节点：展示描述、前置/后继与「就此提问」入口 */
+  async function showGraphDetail(node) {
+    const box = document.getElementById('graph-detail');
+    if (!box) return;
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="graph-detail-head"><strong>${escapeHtml(node.name)}</strong>
+      <span class="footnote">加载中…</span></div>`;
+    try {
+      const resp = await fetch(
+        `${API}/knowledge/node/${encodeURIComponent(node.id)}?major=${encodeURIComponent(graphMajor)}`
+      );
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const info = data.node || {};
+      const up = (data.upstream || []).map(x => escapeHtml(x.name || x.id));
+      const down = (data.downstream || []).map(x => escapeHtml(x.name || x.id));
+      const name = info.name || node.name;
+      box.innerHTML = `
+        <div class="graph-detail-head">
+          <strong>${escapeHtml(name)}</strong>
+          <span class="footnote">${escapeHtml(categoryLabels[info.category] || info.category || '')}</span>
+          <button class="tool-link ml-auto" onclick="hideGraphDetail()">收起</button>
+        </div>
+        <p>${escapeHtml(info.description || '暂无描述')}</p>
+        ${up.length ? `<p class="footnote">前置：${up.join('、')}</p>` : ''}
+        ${down.length ? `<p class="footnote">后继：${down.join('、')}</p>` : ''}
+        <div class="graph-actions">
+          <button class="btn btn-ghost btn-sm" onclick="sendQuick(${jsStr(name)})">就此提问</button>
+        </div>`;
+    } catch (e) {
+      box.innerHTML = `<p class="footnote">详情加载失败：${escapeHtml(e.message)}</p>`;
+    }
+  }
+
+  function hideGraphDetail() {
+    document.getElementById('graph-detail')?.classList.add('hidden');
   }
 
   /** 从边关系推导每个节点的前置知识点（边的 source → target） */
@@ -665,8 +717,9 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
   }
 
 // 导出 + 供 HTML 内联 onclick 使用
-export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, toggleLocalSemantic, switchGraphMajor };
+export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, toggleLocalSemantic, switchGraphMajor, showGraphDetail, hideGraphDetail };
 Object.assign(window, {
   loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory,
   resetGraphFilter, hideGraphTooltip, toggleLocalSemantic, switchGraphMajor,
+  showGraphDetail, hideGraphDetail,
 });

@@ -60,6 +60,7 @@
 - **端侧 AI（实验）**：图谱页可开启「端侧语义检索」，用 **Transformers.js + ONNX Runtime Web** 在浏览器内做向量化与余弦排序，查询不出本机；采用中文模型 bge-small-zh-v1.5（首次约 24 MB，之后浏览器缓存），wasm 运行时本地托管，加载失败或超时自动回退服务端检索。
 - **可靠性**：用户 / BKT / 错题本 / 图谱等 JSON 存储改为原子写入 + 进程内锁；SSE 增加 15 秒心跳与断连取消；LLM 对 429/5xx 做指数退避重试；每个请求分配 ID 写入日志与响应头。
 - **前端工程**：对话拆分到 `core/sse.js` + `features/chat.js`；ECharts 按需加载；PWA（manifest + Service Worker）缓存静态壳；移动端固定显示时间与复制入口。
+- **体验细节**：深色 / 浅色主题记忆、停止生成、参考来源折叠、弹层焦点圈定与 Esc 关闭、图谱节点详情卡。
 - **多模态 → 代码分析**：截图识别出的回答里若含代码，会出现「分析识别出的代码（AST）」按钮，一键送入 AST 分析，省去复制粘贴。
 
 ---
@@ -164,7 +165,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前测试集 **141 项**（后端），另有前端 Vitest 13 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **145 项**（后端），另有前端 Vitest 13 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -182,7 +183,7 @@ npm run test:unit    # Vitest：SSE 解析与对话本地存储
 
 ### 持续集成
 
-`.github/workflows/ci.yml` 在 push / PR 时执行：`pycodestyle`、快速后端测试（不依赖 91 MB Embedding 模型，`app.core` 覆盖率阈值 50%）、四专业检索冒烟（Recall@5 < 90% 即失败）、ESLint、`tsc`、Prettier 与 Vitest。FastEmbed 模型目录已做 CI 缓存。
+`.github/workflows/ci.yml` 在 push / PR 时执行：`ruff check`、`pycodestyle`、全量后端测试（`app` 覆盖率阈值 65%）、四专业检索冒烟（Recall@5 < 90% 即失败）、`npm audit`、ESLint、`tsc`、Prettier 与 Vitest；并附带 `pip-audit` 依赖审计（告警不阻断）。FastEmbed 模型目录已做 CI 缓存。
 
 ### 检索质量评测
 
@@ -245,13 +246,16 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 语音提问：Chrome / Edge Web Speech API
 - 思考步骤条：SSE `status` 旁路事件，不进入正文；等待工具/模型超过 15 秒时发送心跳，避免反向代理按空闲超时掐断
 - 断流保护：连接提前中断时提示「回答中断」并给出「重试本次回答」按钮；回答完成后显示本轮用时（秒）
+- 停止生成：流式回答过程中可随时点击「停止」，已生成内容保留，并可重新生成
+- 参考来源：回答下方提供可折叠「参考来源」，按专业 / 书籍展示教材章节（后端通过 SSE `sources` 旁路事件下发）
 - 设置页内置「隐私说明」，逐条列明数据存放位置、是否上送与清除方式
 
 ### 📚 知识库 · 我的书架
 
 - 顶部「知识库」→ 上传 PDF / Word(.docx) / TXT / Markdown / EPUB（单文件默认 ≤ 200MB，可用 `BOOK_MAX_MB` 调整；上传分块落盘，不整体占内存）
 - 上传后后台执行：解析 → 章节/页码感知切片 → bge 向量化 → 入库；列表实时显示进度
-- 可同时勾选计算机科学 / 高等数学 / 大学物理 / 经济学中的任意多个专业，来源标签直接显示专业名；再叠加书籍即为混合检索；弹层底部「确认范围」一键保存并关闭
+- 可同时勾选计算机科学 / 高等数学 / 大学物理 / 经济学中的任意多个专业，来源标签直接显示专业名；再叠加书籍即为混合检索；弹层底部「确认范围」一键保存、提示当前范围并关闭
+- 弹层支持 `role="dialog"` / 焦点圈定 / Esc 关闭 / 关闭后焦点返回；顶部可一键切换深色 / 浅色主题（跟随系统，手动选择后记忆）
 - 取消全部专业并只勾选书籍即切换为**纯书架模式**（知识源替换）
 - 书籍仅上传者可见；回答可标注《书名》章节/页码；删除书籍会同步清理向量
 - 扫描版 PDF 自动走**本地 OCR**（RapidOCR + pypdfium2，中英文，无需联网或 API Key；可用 `BOOK_OCR_MODE=off` 关闭）；识别结果按页缓存，重建索引或中断后只补未完成的页；手写体、低清晰度扫描件识别效果有限；单本默认最多 OCR 1000 页（`BOOK_OCR_MAX_PAGES`）；旧版 `.doc` 请另存为 `.docx`
@@ -364,7 +368,7 @@ X-LLM-Model: <可选，覆盖预设模型>
 | POST | `/api/code/execute` | 沙箱执行 |
 | POST | `/api/code/test` | 沙箱 + 测试用例 |
 | GET | `/api/knowledge/majors` | 可选专业列表（节点 / 关系 / 片段数） |
-| GET | `/api/knowledge/graph?major=` | 完整图谱（`major` 缺省 `cs`） |
+| GET | `/api/knowledge/graph?major=` | 完整图谱（`major` 缺省 `cs`；支持 ETag / `If-None-Match` 返回 304） |
 | GET | `/api/knowledge/search?query=&major=` | 节点搜索（按专业） |
 | GET | `/api/knowledge/node/{id}?major=` | 节点详情（按专业） |
 | GET | `/api/knowledge/stats?major=` | 图谱统计（按专业） |
@@ -499,7 +503,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **141 个后端用例 + 13 个前端用例，全部通过**（后端约 20–40 秒，前端约 3 秒）。
+当前共 **145 个后端用例 + 13 个前端用例，全部通过**（后端约 20–40 秒，前端约 3 秒）。后端全量覆盖率实测 **68%**（CI 阈值 65%）。
 
 覆盖：
 
@@ -520,7 +524,9 @@ python -m pytest tests -v
 - Embedding（FastEmbed 维度、小写归一化、三级回退、向量库元数据校验）
 - 多专业知识库（规模约束、图谱隔离、`major` 参数、跨专业合并检索与去重）
 - 图谱写接口鉴权（游客 401 / 学生 403 / 教师可写，节点与关系分别覆盖）、专业 ID 白名单校验、对话 `majors` 参数端到端传递
-- 知识范围弹层「确认范围」按钮接线与关闭行为（Vitest + jsdom）
+- 知识范围弹层「确认范围」按钮接线、提示与关闭行为（Vitest + jsdom）
+- 停止生成 / 参考来源 SSE 事件、图谱 ETag 条件请求、知识 API OpenAPI 响应模型
+- 全量覆盖率 68%（CI 阈值 65%）、ruff 与 pycodestyle 双静态检查
 - 图谱检索与重排序（别名命中、「X的Y」消歧、对比问句多实体召回）
 - 内容安全（提示词注入检测与剥离、高风险代码提示）
 - GZip 与 SSE 流式兼容（`text/event-stream` 不压缩，普通 JSON 仍压缩）

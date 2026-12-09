@@ -131,6 +131,46 @@ def test_graph_reads_remain_public(client):
     assert client.get("/api/knowledge/node/array?major=cs").status_code == 200
 
 
+def test_graph_etag_supports_conditional_request(client):
+    first = client.get("/api/knowledge/graph?major=math")
+    assert first.status_code == 200
+    etag = first.headers.get("etag")
+    assert etag
+
+    none_if_match = client.get(
+        "/api/knowledge/graph?major=math", headers={"If-None-Match": etag},
+    )
+    assert none_if_match.status_code == 304
+
+
+def test_chat_stream_emits_sources_event(client, monkeypatch):
+    from app.agents.agent_service import SOURCES_SENTINEL
+    from app.routers import chat as chat_module
+
+    class _FakeAgent:
+        async def chat_stream(self, message, code, history, profile):
+            yield SOURCES_SENTINEL + '{"items":[{"name":"高等数学","source":"第3章","type":"major"}]}'
+            yield "答案"
+
+    monkeypatch.setattr(chat_module, "get_agent", lambda *a, **k: _FakeAgent())
+    with client.stream(
+        "POST", "/api/chat/stream",
+        json={"message": "什么是拉格朗日中值定理", "majors": ["math"]},
+        headers={"X-LLM-Key": "sk-test-12345678", "X-LLM-Provider": "deepseek"},
+    ) as resp:
+        assert resp.status_code == 200
+        body = "".join(resp.iter_text())
+    assert '"type": "sources"' in body
+    assert "高等数学" in body
+
+
+def test_knowledge_openapi_declares_response_models(client):
+    schema = client.get("/openapi.json").json()
+    assert "MajorInfo" in schema["components"]["schemas"]
+    assert "GraphStats" in schema["components"]["schemas"]
+    assert "GraphPayload" in schema["components"]["schemas"]
+
+
 def test_service_layer_rejects_unknown_major():
     from app.services.graph_service import get_graph
     from app.services.vector_service import VectorStore

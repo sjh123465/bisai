@@ -1,5 +1,6 @@
 """Agent 多轮对话组装 / 最终回答路径测试（不调用真实 LLM）"""
 import asyncio
+from types import SimpleNamespace
 
 from app.agents.agent_service import AgentService
 
@@ -58,6 +59,7 @@ def _agent_with(fake):
     agent.book_ids = []
     agent.book_titles = []
     agent.knowledge = _FakeKnowledge()
+    agent._last_sources = []
     return agent
 
 
@@ -111,6 +113,23 @@ def test_empty_final_content_falls_back_to_stream_without_appending_assistant():
     assert len(fake.stream_calls) == 1
     # 兜底流式时最后一条必须是 user/tool，而不是刚生成的空 assistant
     assert fake.stream_calls[0][-1]["role"] == "user"
+
+
+def test_collect_sources_dedupes_and_keeps_names():
+    chunks = [
+        SimpleNamespace(source_name="高等数学", source_type="major",
+                        metadata={"source": "高等数学教材第3章"}),
+        SimpleNamespace(source_name="高等数学", source_type="major",
+                        metadata={"source": "高等数学教材第3章"}),
+        SimpleNamespace(source_name="大学物理", source_type="major",
+                        metadata={"source": "大学物理教材第12章"}),
+        SimpleNamespace(source_name="我的书架", source_type="book",
+                        metadata={"source": "《算法导论》第1章"}),
+    ]
+    items = AgentService._collect_sources(SimpleNamespace(chunks=chunks))
+    assert [item["name"] for item in items] == ["高等数学", "大学物理", "我的书架"]
+    assert items[0]["source"] == "高等数学教材第3章"
+    assert items[2]["type"] == "book"
 
 
 def test_history_window_keeps_twelve_messages():

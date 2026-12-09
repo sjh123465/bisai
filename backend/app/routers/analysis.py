@@ -201,7 +201,7 @@ async def analyze_personal(
         content = (resp.get("choices") or [{}])[0].get("message", {}).get("content", "")
     except Exception as e:
         logger.warning("个人学情分析调用失败 provider=%s", config.provider)
-        raise HTTPException(status_code=400, detail=f"AI 分析失败：{e}")
+        raise HTTPException(status_code=400, detail=f"AI 分析失败：{e}") from e
 
     if not content or not content.strip():
         raise HTTPException(status_code=502, detail="AI 未返回有效内容，请稍后重试")

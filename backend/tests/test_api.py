@@ -1,5 +1,4 @@
 """API 集成测试 — 健康检查 / 认证流 / 权限守卫 / 限流响应头"""
-import pytest
 
 
 def test_health(client):

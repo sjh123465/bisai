@@ -5,7 +5,6 @@
 - 不读取任何学生日常练习数据
 """
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
 from app.core.llm_config import LLMConfig, require_llm_config
 from app.core.security import require_role
 from app.services.bkt_service import get_bkt
@@ -55,7 +54,7 @@ async def dashboard():
     total_students = len(bkt._data)
     avg_mastery = 0
     total = 0
-    for concept_id, info in heatmap.items():
+    for _concept_id, info in heatmap.items():
         avg_mastery += info["avg"] * info["count"]
         total += info["count"]
     avg_mastery = avg_mastery / total if total > 0 else 0

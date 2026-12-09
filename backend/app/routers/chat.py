@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from typing import Optional, List
-from app.agents.agent_service import get_agent, STATUS_SENTINEL
+from app.agents.agent_service import get_agent, SOURCES_SENTINEL, STATUS_SENTINEL
 from app.core.config import get_settings
 from app.core.llm_config import LLMConfig, require_llm_config
 from app.core.ratelimit import RateLimiter, client_ip
@@ -85,6 +85,14 @@ async def chat_stream(
         ):
             if chunk is HEARTBEAT:
                 yield ": ping\n\n"
+                continue
+            # 检索来源：知识工具执行后下发，前端渲染为「参考来源」
+            if chunk.startswith(SOURCES_SENTINEL):
+                try:
+                    evt = json.loads(chunk[len(SOURCES_SENTINEL):])
+                except json.JSONDecodeError:
+                    continue
+                yield _sse({"type": "sources", "items": evt.get("items", [])})
                 continue
             # 旁路思考状态：拦截哨兵，单独以 status 事件下发，不计入正文
             if chunk.startswith(STATUS_SENTINEL):

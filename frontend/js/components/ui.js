@@ -42,21 +42,63 @@ export function showToast(message, type = 'info', duration = 2400) {
   return el;
 }
 
-/**
- * 打开模态框
- * @param {string} id - 弹层元素 id
- */
-export function openModal(id) {
-  document.getElementById(id)?.classList.remove('hidden');
+const _modalReturnFocus = new WeakMap();
+
+function _focusables(root) {
+  return Array.from(
+    root.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => el.offsetParent !== null || el === document.activeElement);
 }
 
 /**
- * 关闭模态框
- * @param {string} id - 弹层元素 id
+ * 打开模态框：记录来源焦点，聚焦到第一个可交互元素
+ * @param {string|HTMLElement} id - 弹层元素 id 或元素
+ */
+export function openModal(id) {
+  const el = typeof id === 'string' ? document.getElementById(id) : id;
+  if (!el) return;
+  _modalReturnFocus.set(el, document.activeElement);
+  el.classList.remove('hidden');
+  const target = el.querySelector('[data-autofocus]') || _focusables(el)[0];
+  setTimeout(() => target?.focus?.(), 30);
+}
+
+/**
+ * 关闭模态框：把焦点还给打开前的元素
+ * @param {string|HTMLElement} id - 弹层元素 id 或元素
  */
 export function closeModal(id) {
-  document.getElementById(id)?.classList.add('hidden');
+  const el = typeof id === 'string' ? document.getElementById(id) : id;
+  if (!el) return;
+  el.classList.add('hidden');
+  const prev = _modalReturnFocus.get(el);
+  if (prev instanceof HTMLElement && document.body.contains(prev)) prev.focus();
+  _modalReturnFocus.delete(el);
 }
+
+// Tab 焦点圈定：只作用于最上层可见弹层
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const modals = Array.from(document.querySelectorAll('.modal-overlay:not(.hidden)'));
+  const modal = modals[modals.length - 1];
+  if (!modal) return;
+  const list = _focusables(modal);
+  if (list.length === 0) return;
+  const first = list[0];
+  const last = list[list.length - 1];
+  if (!modal.contains(document.activeElement)) {
+    e.preventDefault();
+    first.focus();
+  } else if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+});
 
 /**
  * 在容器内渲染骨架屏

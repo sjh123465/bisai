@@ -30,4 +30,4 @@ async def test_llm(config: LLMConfig = Depends(require_llm_config)):
             "reply": (reply or "")[:80],
         }
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"连接失败：{e}")
+        raise HTTPException(status_code=400, detail=f"连接失败：{e}") from e

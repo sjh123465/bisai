@@ -54,4 +54,4 @@ async def grade_code(req: GradeRequest):
     try:
         return grade.grade(req.question, answer=req.answer or "", code=req.code or "")
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"判题失败: {e}")
+        raise HTTPException(status_code=400, detail=f"判题失败: {e}") from e

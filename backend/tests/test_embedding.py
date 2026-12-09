@@ -2,7 +2,6 @@
 import asyncio
 import math
 
-import pytest
 
 import app.services.embedding_service as embedding_service
 import app.services.vector_service as vector_service
