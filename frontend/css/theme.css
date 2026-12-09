@@ -1794,10 +1794,10 @@ html.profile-modal-open body { overflow: hidden; }
   background: var(--paper-sunken);
   margin-bottom: 14px;
 }
-/* 专业多选：两列栅格，窄屏退化为单列 */
+/* 专业多选：宽屏四列铺满，中屏两列，窄屏单列 */
 .books-majors {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: start;
   gap: 10px 18px;
 }
@@ -1808,6 +1808,9 @@ html.profile-modal-open body { overflow: hidden; }
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  .books-majors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
   .books-majors { grid-template-columns: 1fr; }

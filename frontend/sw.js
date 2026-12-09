@@ -1,11 +1,11 @@
 /**
  * Service Worker：只接管 /static 静态资源
  *
- * - vendor / css 版本稳定，缓存优先，减少重复下载；
- * - HTML / 业务 JS 走网络优先，失败回退缓存，保证改完刷新即生效；
+ * - vendor 版本稳定，缓存优先，减少重复下载；
+ * - HTML / CSS / 业务 JS 走网络优先，失败回退缓存，保证改完刷新即生效；
  * - 仅 GET、同源、/static 范围，不缓存任何 API 响应（对话与 Key 不落缓存）。
  */
-const CACHE = 'cm-static-v1';
+const CACHE = 'cm-static-v2';
 const PRECACHE = [
   '/static/index.html',
   '/static/css/theme.css',
@@ -37,7 +37,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith('/static/')) return;
 
-  const cacheFirst = url.pathname.startsWith('/static/vendor/') || url.pathname.startsWith('/static/css/');
+  const cacheFirst = url.pathname.startsWith('/static/vendor/');
   if (cacheFirst) {
     event.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((resp) => {
