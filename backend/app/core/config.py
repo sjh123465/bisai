@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # Data
     data_dir: str = "./data"
     chroma_dir: str = "./data/chroma"
+    # 每个专业一个图谱文件：<graph_dir>/<major>.json
+    graph_dir: str = "./data/graphs"
+    # 旧版单文件图谱，仅在 graphs/cs.json 不存在时迁移一次
     graph_file: str = "./data/knowledge_graph.json"
 
     # 用户书架（上传的电子书）

@@ -1,0 +1,84 @@
+"""多专业知识库测试：规模约束、图谱隔离、API 参数与多选检索。"""
+import asyncio
+
+from app.knowledge.majors import MAJORS
+from app.knowledge.registry import DEFAULT_MAJOR_SOURCE_ID, resolve_source_ids
+from app.knowledge.router import get_knowledge_router
+
+
+def _ids(major):
+    return [n[0] for n in major.nodes]
+
+
+def test_each_major_has_50_to_80_nodes_and_consistent_references():
+    assert set(MAJORS) == {"cs", "math", "physics", "econ"}
+    for major in MAJORS.values():
+        ids = _ids(major)
+        assert 50 <= len(ids) <= 80, (major.id, len(ids))
+        assert len(ids) == len(set(ids)), f"{major.id} 存在重复节点"
+        for src, tgt, _ in major.edges:
+            assert src in ids and tgt in ids, (major.id, src, tgt)
+        for nid in major.aliases:
+            assert nid in ids, (major.id, nid)
+        for doc in major.vector_docs:
+            assert doc["metadata"]["chapter"] in ids, (major.id, doc["id"])
+
+
+def test_majors_endpoint_lists_four_majors(client):
+    data = client.get("/api/knowledge/majors").json()
+    assert {m["id"] for m in data["majors"]} == {"cs", "math", "physics", "econ"}
+    assert all(50 <= m["nodes"] <= 80 for m in data["majors"])
+
+
+def test_graphs_are_isolated_per_major(client):
+    cs = client.get("/api/knowledge/graph").json()
+    math = client.get("/api/knowledge/graph?major=math").json()
+    cs_ids = {n["id"] for n in cs["nodes"]}
+    math_ids = {n["id"] for n in math["nodes"]}
+    assert "red_black_tree" in cs_ids
+    assert "lagrange_mvt" in math_ids
+    assert not cs_ids & math_ids
+
+
+def test_search_is_scoped_to_selected_major(client):
+    math_ids = [n["id"] for n in client.get(
+        "/api/knowledge/search?query=拉格朗日中值定理&major=math").json()]
+    assert math_ids[0] == "lagrange_mvt"
+
+    cs_ids = [n["id"] for n in client.get(
+        "/api/knowledge/search?query=拉格朗日中值定理&major=cs").json()]
+    assert "lagrange_mvt" not in cs_ids
+
+
+def test_unknown_major_returns_404(client):
+    assert client.get("/api/knowledge/graph?major=unknown").status_code == 404
+    assert client.get("/api/knowledge/search?query=x&major=unknown").status_code == 404
+
+
+def test_source_resolution_supports_names_and_legacy_ids():
+    assert resolve_source_ids(["高等数学"], None) == ["major:math"]
+    assert resolve_source_ids(None, ["builtin"]) == [DEFAULT_MAJOR_SOURCE_ID]
+    assert resolve_source_ids(["math", "physics"], ["books"]) == ["major:math", "major:physics", "books"]
+    # 显式不选专业时只保留书架，不回退到默认专业
+    assert resolve_source_ids([], ["books"]) == ["books"]
+
+
+def test_router_defaults_to_computer_science():
+    result = asyncio.run(get_knowledge_router().retrieve("红黑树", top_k=2))
+    assert result.graph_nodes
+    assert all(c.source_name == "计算机科学" for c in result.chunks)
+
+
+def test_router_merges_multiple_majors():
+    router = get_knowledge_router()
+    result = asyncio.run(router.retrieve(
+        "拉格朗日中值定理与光电效应", source_ids=["major:math", "major:physics"], top_k=3,
+    ))
+    assert {"高等数学", "大学物理"} <= {c.source_name for c in result.chunks}
+    text = router.format_for_llm(result)
+    assert "高等数学知识片段" in text and "大学物理知识片段" in text
+
+
+def test_source_summary_uses_major_names():
+    text = get_knowledge_router().source_summary(["major:math", "major:physics"])
+    assert "高等数学" in text and "大学物理" in text

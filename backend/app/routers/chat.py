@@ -41,7 +41,9 @@ class ChatRequest(BaseModel):
     history: Optional[List[ChatMessage]] = Field(None, description="可选：历史对话")
     # 浏览器本地个人学情摘要；仅本次请求用于个性化，服务端不持久化
     profile: Optional[dict] = Field(None, description="可选：本地学情摘要")
-    # 本次知识范围：builtin / books；book_ids 为书架中选中的书
+    # 本次知识范围：勾选的专业（cs / math / physics / econ），可多选
+    majors: Optional[List[str]] = Field(None, description="可选：本次检索的专业列表")
+    # 兼容旧客户端的知识源 ID（builtin / books / major:<id>）
     knowledge_sources: Optional[List[str]] = Field(None, description="可选：本次使用的知识源")
     book_ids: Optional[List[str]] = Field(None, description="可选：本次使用的书籍 ID")
 
@@ -63,6 +65,7 @@ async def chat_stream(
     agent = get_agent(
         config,
         user_id=(user or {}).get("username"),
+        majors=req.majors,
         knowledge_sources=req.knowledge_sources,
         book_ids=req.book_ids,
     )
@@ -119,6 +122,7 @@ async def quick_answer(
     agent = get_agent(
         config,
         user_id=(user or {}).get("username"),
+        majors=req.majors,
         knowledge_sources=req.knowledge_sources,
         book_ids=req.book_ids,
     )

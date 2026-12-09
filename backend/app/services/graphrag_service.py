@@ -23,9 +23,10 @@ _COMPARE_RE = re.compile(r"\s*(?:和|与|跟|vs\.?|对比|比较|区别|差异|�
 
 
 class GraphRAGService:
-    def __init__(self):
-        self.graph = get_graph()
-        self.vector = get_vector()
+    def __init__(self, major_id: str = "cs"):
+        self.major_id = major_id
+        self.graph = get_graph(major_id)
+        self.vector = get_vector(major_id)
 
     async def retrieve(
         self,
@@ -176,11 +177,11 @@ class GraphRAGService:
         return "\n".join(parts)
 
 
-_graphrag = None
+_graphrags: dict[str, GraphRAGService] = {}
 
 
-def get_graphrag() -> GraphRAGService:
-    global _graphrag
-    if _graphrag is None:
-        _graphrag = GraphRAGService()
-    return _graphrag
+def get_graphrag(major_id: str = "cs") -> GraphRAGService:
+    """按专业取 GraphRAG 实例；缺省为计算机科学。"""
+    if major_id not in _graphrags:
+        _graphrags[major_id] = GraphRAGService(major_id)
+    return _graphrags[major_id]

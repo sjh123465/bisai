@@ -61,13 +61,13 @@ def test_book_upload_ingest_scope_and_delete(client, student_headers, teacher_he
     assert not books_only.graph_nodes
     assert "学生笔记" in router.format_for_llm(books_only)
 
-    # 内置课程 + 书架：两路都能出结果（内置库在测试启动时已灌入 14 条）
+    # 计算机科学 + 书架：两路都能出结果（内置库在测试启动时已灌入 14 条）
     mixed = asyncio.run(router.retrieve(
-        "红黑树有哪些性质", user_id="student", source_ids=["builtin", "books"],
+        "红黑树有哪些性质", user_id="student", source_ids=["major:cs", "books"],
         book_ids=[book["id"]], top_k=3,
     ))
     assert any(c.source_type == "book" for c in mixed.chunks)
-    assert any(c.source_type == "builtin" for c in mixed.chunks)
+    assert any(c.source_type == "major" for c in mixed.chunks)
     assert mixed.graph_nodes
 
     # 重复上传 → 409

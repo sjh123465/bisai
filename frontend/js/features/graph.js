@@ -10,6 +10,15 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
 
   // ---------- 知识图谱可视化（力导向布局） ----------
   let graphData = null;
+  // 当前专业与可选专业（多专业知识库）
+  let graphMajor = localStorage.getItem('cm_graph_major') || 'cs';
+  let graphMajors = [];
+  const FALLBACK_MAJORS = [
+    { id: 'cs', name: '计算机科学' },
+    { id: 'math', name: '高等数学' },
+    { id: 'physics', name: '大学物理' },
+    { id: 'econ', name: '经济学' },
+  ];
   let graphDragState = null;    // 当前拖拽的节点及渲染引用
   let graphJustDragged = false; // 拖拽后抑制误触发节点点击
   // 图谱增强：缩放 / 分类筛选 / hover 数据联动
@@ -28,19 +37,49 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     graphWrong = getWrongCounts();
   }
 
+  /** 填充专业下拉框；接口失败时使用本地兜底列表。 */
+  async function ensureMajorSelect() {
+    const sel = document.getElementById('graph-major');
+    if (!sel) return;
+    if (!sel.options.length) {
+      try {
+        const resp = await fetch(API + '/knowledge/majors');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        graphMajors = Array.isArray(data.majors) && data.majors.length
+          ? data.majors : FALLBACK_MAJORS;
+      } catch (_) {
+        graphMajors = FALLBACK_MAJORS;
+      }
+      sel.innerHTML = graphMajors
+        .map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`)
+        .join('');
+    }
+    sel.value = graphMajor;
+  }
+
+  function majorName(id = graphMajor) {
+    const list = graphMajors.length ? graphMajors : FALLBACK_MAJORS;
+    const found = list.find(m => m.id === id);
+    return found ? found.name : id;
+  }
+
   async function loadGraph() {
     const statsEl = document.getElementById('graph-stats');
     const loader = document.getElementById('graph-loader');
+    await ensureMajorSelect();
+    const major = graphMajor;
+    const cacheKey = 'knowledge_graph:' + major;
     statsEl.textContent = '加载中...';
     loader.classList.remove('hidden');
     let painted = false;
 
     // 先用 IndexedDB 缓存秒开，再拉最新数据校正
     try {
-      const cached = await getCache('knowledge_graph');
+      const cached = await getCache(cacheKey);
       if (cached && Array.isArray(cached.nodes) && cached.nodes.length) {
         graphData = cached;
-        statsEl.textContent = `共 ${cached.nodes.length} 节点 · ${cached.edges.length} 边（本地缓存）`;
+        statsEl.textContent = `共 ${cached.nodes.length} 节点 · ${cached.edges.length} 边 · ${majorName(major)}（本地缓存）`;
         loadGraphMeta();
         rebuildPrereq();
         renderGraph(cached);
@@ -52,26 +91,39 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     }
 
     try {
-      const resp = await fetch(API + '/knowledge/graph');
+      const resp = await fetch(API + '/knowledge/graph?major=' + encodeURIComponent(major));
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const fresh = await resp.json();
+      // 加载期间用户切了专业，丢弃过期响应
+      if (major !== graphMajor) return;
       const changed = !painted
         || !graphData
         || fresh.nodes.length !== graphData.nodes.length
         || fresh.edges.length !== graphData.edges.length;
       graphData = fresh;
-      statsEl.textContent = `共 ${fresh.nodes.length} 节点 · ${fresh.edges.length} 边`;
+      statsEl.textContent = `共 ${fresh.nodes.length} 节点 · ${fresh.edges.length} 边 · ${majorName(major)}`;
       if (changed) {
         loadGraphMeta();
         rebuildPrereq();
         renderGraph(fresh);
       }
-      setCache('knowledge_graph', fresh).catch(() => {});
+      setCache(cacheKey, fresh).catch(() => {});
     } catch (e) {
       if (!painted) statsEl.textContent = '加载失败: ' + e.message;
     } finally {
       loader.classList.add('hidden');
     }
+  }
+
+  /** 切换图谱专业并重新加载。 */
+  function switchGraphMajor(majorId) {
+    if (!majorId || majorId === graphMajor) return;
+    graphMajor = majorId;
+    localStorage.setItem('cm_graph_major', majorId);
+    graphData = null;
+    const svg = document.getElementById('graph-svg');
+    if (svg) svg.innerHTML = '';
+    loadGraph();
   }
 
   // 6 类节点颜色 —— 低饱和墨阶，选中态统一用朱砂
@@ -546,7 +598,10 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     }
 
     try {
-      const resp = await fetch(API + '/knowledge/search?query=' + encodeURIComponent(q) + '&top_k=8');
+      const resp = await fetch(
+        API + '/knowledge/search?query=' + encodeURIComponent(q)
+        + '&top_k=8&major=' + encodeURIComponent(graphMajor)
+      );
       const nodes = await resp.json();
       _renderSearchResults(nodes, q);
       if (focusOnly && nodes.length === 1) focusGraphNode(nodes[0].id);
@@ -604,5 +659,8 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
   }
 
 // 导出 + 供 HTML 内联 onclick 使用
-export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, toggleLocalSemantic };
-Object.assign(window, { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, hideGraphTooltip, toggleLocalSemantic });
+export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, toggleLocalSemantic, switchGraphMajor };
+Object.assign(window, {
+  loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory,
+  resetGraphFilter, hideGraphTooltip, toggleLocalSemantic, switchGraphMajor,
+});

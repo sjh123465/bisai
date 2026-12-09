@@ -90,7 +90,7 @@ async function _runAssistantTurn(turn) {
         history: chatHistory.slice(-12),
         // 本地学情摘要：只用于本次 Prompt，后端不持久化
         profile: getProfileSummary(),
-        // 本次知识范围：内置课程 / 我的书架（书籍 ID 由服务端校验归属）
+        // 本次知识范围：所选多个专业 / 我的书架（书籍 ID 由服务端校验归属）
         ...knowledgeSourcePayload(),
       }),
     });

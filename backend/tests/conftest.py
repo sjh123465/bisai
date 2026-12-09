@@ -6,16 +6,21 @@ import tempfile
 _TMP = tempfile.mkdtemp(prefix="codementor_test_")
 _DATA = os.path.join(_TMP, "data")
 
-# 拷贝真实 data（图谱 + 向量库），避免测试触发 LLM 种子流程
+# 拷贝真实 data 中的用户/班级等业务数据；图谱与向量库由启动种子流程重建，
+# 避免复制 Chroma 目录后再写入导致的索引不一致，也保证各专业规模与种子一致。
 _SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data"))
 if os.path.isdir(_SRC):
-    # models/ 是约 91MB 的 Embedding 缓存，不随测试数据目录复制
-    shutil.copytree(_SRC, _DATA, dirs_exist_ok=True, ignore=shutil.ignore_patterns("models"))
+    shutil.copytree(
+        _SRC, _DATA, dirs_exist_ok=True,
+        # models/ 是约 91MB 的 Embedding 缓存；图谱与向量库不复制
+        ignore=shutil.ignore_patterns("models", "chroma", "graphs", "knowledge_graph.json"),
+    )
 else:
     os.makedirs(_DATA, exist_ok=True)
 
 os.environ["DATA_DIR"] = _DATA
 os.environ["CHROMA_DIR"] = os.path.join(_DATA, "chroma")
+os.environ["GRAPH_DIR"] = os.path.join(_DATA, "graphs")
 os.environ["GRAPH_FILE"] = os.path.join(_DATA, "knowledge_graph.json")
 os.environ["EMBEDDING_CACHE_DIR"] = os.path.join(_SRC, "models")
 os.environ["BOOKS_DIR"] = os.path.join(_DATA, "books")

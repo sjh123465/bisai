@@ -41,7 +41,7 @@ class _FakeLLM:
 
 class _FakeKnowledge:
     def source_summary(self, source_ids=None, user_id=None, book_titles=None):
-        return "内置课程库"
+        return "计算机科学"
 
     def format_for_llm(self, result, max_chunks=5):
         return ""
@@ -54,7 +54,7 @@ def _agent_with(fake):
     agent = object.__new__(AgentService)
     agent.llm = fake
     agent.user_id = None
-    agent.knowledge_sources = ["builtin"]
+    agent.knowledge_sources = ["major:cs"]
     agent.book_ids = []
     agent.book_titles = []
     agent.knowledge = _FakeKnowledge()

@@ -1,6 +1,6 @@
 """知识源插件契约。
 
-内置课程、用户书架都是 KnowledgeSource；后续接入 Obsidian / Notion / 网页语料时，
+各专业知识库、用户书架都是 KnowledgeSource；后续接入 Obsidian / Notion / 网页语料时，
 只需要实现同一协议并在 registry 注册，无需改动 Agent 与对话链路。
 """
 from __future__ import annotations
@@ -13,8 +13,8 @@ from typing import Optional, Protocol
 class KnowledgeChunk:
     text: str
     score: float = 0.0
-    source_type: str = "builtin"       # builtin | book | future...
-    source_name: str = "内置课程"
+    source_type: str = "major"         # major | book | future...
+    source_name: str = "专业知识库"
     metadata: dict = field(default_factory=dict)
     chunk_id: str = ""
 

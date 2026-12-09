@@ -1,13 +1,15 @@
 /**
- * @file 知识范围选择（内置课程 / 我的书架）
+ * @file 知识范围选择（专业 / 我的书架）
  * @module core/knowledgeScope
  *
  * 选择结果保存在当前账号的 localStorage；请求时随对话发送：
- * - builtin：内置课程图谱 + 教材片段
- * - books  ：当前勾选的用户书籍（book_ids）
+ * - majors：勾选的专业 ID 列表（cs / math / physics / econ），可多选
+ * - books ：当前勾选的用户书籍（book_ids）
+ * 旧版本只保存 builtin 布尔值，读取时自动迁移为默认专业 cs。
  */
 
 const PREFIX = 'cm_knowledge_scope:';
+const DEFAULT_MAJORS = ['cs'];
 
 function _user() {
   return localStorage.getItem('cm_user') || 'guest';
@@ -17,53 +19,54 @@ function _key() {
   return PREFIX + _user();
 }
 
-function _loggedIn() {
-  return !!(localStorage.getItem('cm_token') && localStorage.getItem('cm_user'));
-}
-
-/** 读取当前账号的知识范围；默认只开内置课程。 */
+/** 读取当前账号的知识范围；默认只开计算机科学。 */
 export function getKnowledgeScope() {
   try {
     const raw = localStorage.getItem(_key());
     if (raw) {
       const s = JSON.parse(raw) || {};
-      return {
-        builtin: s.builtin !== false,
-        books: Array.isArray(s.books) ? [...new Set(s.books.filter(Boolean))] : [],
-      };
+      let majors = Array.isArray(s.majors)
+        ? [...new Set(s.majors.filter(Boolean))]
+        : null;
+      // 旧版本：{ builtin: bool, books: [] }
+      if (majors === null) majors = s.builtin === false ? [] : [...DEFAULT_MAJORS];
+      const books = Array.isArray(s.books) ? [...new Set(s.books.filter(Boolean))] : [];
+      if (!majors.length && books.length === 0) majors = [...DEFAULT_MAJORS];
+      return { majors, books };
     }
   } catch (_) { /* ignore broken local data */ }
-  return { builtin: true, books: [] };
+  return { majors: [...DEFAULT_MAJORS], books: [] };
 }
 
-/** 保存知识范围；不允许两个来源都为空。 */
+/** 保存知识范围；不允许专业与书籍都为空。 */
 export function saveKnowledgeScope(scope) {
+  const majors = [...new Set((scope.majors || []).filter(Boolean))];
   const books = [...new Set((scope.books || []).filter(Boolean))];
-  const clean = { builtin: !!scope.builtin, books };
-  if (!clean.builtin && books.length === 0) clean.builtin = true;
+  const clean = { majors, books };
+  if (clean.majors.length === 0 && books.length === 0) clean.majors = [...DEFAULT_MAJORS];
   localStorage.setItem(_key(), JSON.stringify(clean));
   return clean;
 }
 
 /** 构造 /api/chat 需要的知识范围字段。 */
 export function knowledgeSourcePayload() {
-  if (!_loggedIn()) return { knowledge_sources: ['builtin'], book_ids: [] };
   const s = getKnowledgeScope();
-  const sources = [];
-  if (s.builtin) sources.push('builtin');
-  if (s.books.length) sources.push('books');
-  if (!sources.length) sources.push('builtin');
-  return { knowledge_sources: sources, book_ids: s.books };
+  return {
+    majors: s.majors.length ? s.majors : [...DEFAULT_MAJORS],
+    // 书籍作为附加知识源；专业范围由 majors 字段表达
+    knowledge_sources: s.books.length ? ['books'] : [],
+    book_ids: s.books,
+  };
 }
 
 /** 书籍被删除/尚不可用时，从选择中剔除。 */
 export function pruneKnowledgeScope(readyBookIds) {
   const s = getKnowledgeScope();
   const ready = new Set(readyBookIds || []);
-  return saveKnowledgeScope({ builtin: s.builtin, books: s.books.filter(id => ready.has(id)) });
+  return saveKnowledgeScope({ majors: s.majors, books: s.books.filter(id => ready.has(id)) });
 }
 
 export function removeBookFromScope(bookId) {
   const s = getKnowledgeScope();
-  return saveKnowledgeScope({ builtin: s.builtin, books: s.books.filter(id => id !== bookId) });
+  return saveKnowledgeScope({ majors: s.majors, books: s.books.filter(id => id !== bookId) });
 }

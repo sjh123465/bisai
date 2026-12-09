@@ -181,7 +181,7 @@ plan_based@1
 - `backend/tests/test_classroom.py`
 - `backend/tests/test_books_api.py`（知识源注册 / 替换 / 隔离）
 
-## 八、知识源插件（内置课程 / 我的书架）
+## 八、知识源插件（专业知识库 / 我的书架）
 
 与出题/判题插件不同，知识源插件处理的是**数据**，不加载第三方代码，因此可以在进程内注册，安全边界更小。
 
@@ -215,8 +215,14 @@ class KnowledgeResult:
 
 | id | 实现 | 说明 |
 |---|---|---|
-| `builtin` | `backend/app/knowledge/builtin_source.py` | 86 节点图谱 + 14 篇教材片段 |
+| `major:cs` | `backend/app/knowledge/major_source.py` + `majors/computer_science.py` | 计算机科学：80 节点 / 89 关系 / 14 篇片段 |
+| `major:math` | 同上 + `majors/mathematics.py` | 高等数学：78 节点 / 96 关系 / 10 篇片段 |
+| `major:physics` | 同上 + `majors/physics.py` | 大学物理：74 节点 / 91 关系 / 10 篇片段 |
+| `major:econ` | 同上 + `majors/economics.py` | 经济学：77 节点 / 89 关系 / 10 篇片段 |
 | `books` | `backend/app/knowledge/book_source.py` | 用户上传电子书，按用户隔离 |
+
+新增专业：在 `backend/app/knowledge/majors/` 下按现有模块格式提供 `ID/NAME/NODES/EDGES/ALIASES/VECTOR_DOCS`，
+并在 `majors/__init__.py` 的 `MAJORS` 中登记即可；图谱、Chroma 集合与知识源会自动按专业生成。
 
 ### 注册新知识源
 
@@ -229,9 +235,10 @@ class KnowledgeResult:
 
 `KnowledgeRouter.retrieve(source_ids=[...])` 决定本次检索范围：
 
-- `["builtin"]`：内置课程（旧行为）
-- `["builtin", "books"]`：混合检索
-- `["books"]`：纯书架模式，不查内置课程；没有可用书籍时返回空，**不会静默回退**
+- `["major:math"]`：只查高等数学（旧客户端的 `builtin` 自动映射为 `major:cs`）
+- `["major:math", "major:physics"]`：多专业合并检索
+- `["major:cs", "books"]`：专业知识 + 书籍混合检索
+- `["books"]`：纯书架模式，不查专业知识库；没有可用书籍时返回空，**不会静默回退**
 
 ### 约束
 

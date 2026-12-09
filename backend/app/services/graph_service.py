@@ -1,8 +1,11 @@
 """知识图谱服务 — 基于 NetworkX + JSON 持久化
-支持：节点增删、关系增删、多跳邻居检索、子图序列化
+
+每个专业一份图谱文件（``data/graphs/<major>.json``），按专业缓存实例；
+``get_graph()`` 缺省返回计算机科学，保持原有调用方不受影响。
 """
 import json
 import os
+import shutil
 import networkx as nx
 from typing import Optional
 from app.core.config import get_settings
@@ -11,19 +14,35 @@ from app.core.logger import get_logger
 
 logger = get_logger("graph")
 
+DEFAULT_MAJOR_ID = "cs"
+
 
 class KnowledgeGraph:
-    def __init__(self):
+    def __init__(self, major_id: str = DEFAULT_MAJOR_ID):
         self.cfg = get_settings()
-        os.makedirs(self.cfg.data_dir, exist_ok=True)
+        self.major_id = major_id
+        os.makedirs(self.cfg.graph_dir, exist_ok=True)
+        self.file = os.path.join(self.cfg.graph_dir, f"{major_id}.json")
         self.graph = nx.DiGraph()
+        self._migrate_legacy()
         self._load()
+
+    def _migrate_legacy(self):
+        """旧版单文件图谱 → graphs/cs.json（仅迁移一次，保留用户手工添加的节点）。"""
+        if (self.major_id != DEFAULT_MAJOR_ID or os.path.exists(self.file)
+                or not os.path.exists(self.cfg.graph_file)):
+            return
+        try:
+            shutil.copyfile(self.cfg.graph_file, self.file)
+            logger.info(f"📦 已迁移旧图谱 {self.cfg.graph_file} -> {self.file}")
+        except OSError as e:
+            logger.warning(f"旧图谱迁移失败，将从种子重建: {e}")
 
     # ---------- 持久化 ----------
     def _load(self):
-        if os.path.exists(self.cfg.graph_file):
+        if os.path.exists(self.file):
             try:
-                with open(self.cfg.graph_file, "r", encoding="utf-8") as f:
+                with open(self.file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 for node in data.get("nodes", []):
                     self.graph.add_node(node["id"], **{k: v for k, v in node.items() if k != "id"})
@@ -31,23 +50,26 @@ class KnowledgeGraph:
                     attrs = {k: v for k, v in edge.items() if k not in ("source", "target")}
                     self.graph.add_edge(edge["source"], edge["target"], **attrs)
                 logger.info(
-                    f"📂 图谱加载完成: {self.graph.number_of_nodes()} 节点, "
+                    f"📂 [{self.major_id}] 图谱加载完成: {self.graph.number_of_nodes()} 节点, "
                     f"{self.graph.number_of_edges()} 边"
                 )
             except Exception as e:
-                logger.error(f"图谱加载失败: {e}")
+                logger.error(f"[{self.major_id}] 图谱加载失败: {e}")
                 self.graph = nx.DiGraph()
         else:
-            logger.info("📂 未找到图谱文件，创建空图谱")
+            logger.info(f"📂 [{self.major_id}] 未找到图谱文件，创建空图谱")
 
     def save(self):
         data = {
             "nodes": [{"id": nid, **attrs} for nid, attrs in self.graph.nodes(data=True)],
             "edges": [{"source": u, "target": v, **attrs} for u, v, attrs in self.graph.edges(data=True)],
         }
-        with path_lock(self.cfg.graph_file):
-            atomic_write_json(self.cfg.graph_file, data)
-        logger.info(f"💾 图谱已保存: {self.graph.number_of_nodes()} 节点, {self.graph.number_of_edges()} 边")
+        with path_lock(self.file):
+            atomic_write_json(self.file, data)
+        logger.info(
+            f"💾 [{self.major_id}] 图谱已保存: "
+            f"{self.graph.number_of_nodes()} 节点, {self.graph.number_of_edges()} 边"
+        )
 
     # ---------- 基础操作 ----------
     def add_node(self, node_id: str, name: str, category: str = "concept", **attrs):
@@ -190,11 +212,11 @@ class KnowledgeGraph:
         }
 
 
-_graph = None
+_graphs: dict[str, KnowledgeGraph] = {}
 
 
-def get_graph() -> KnowledgeGraph:
-    global _graph
-    if _graph is None:
-        _graph = KnowledgeGraph()
-    return _graph
+def get_graph(major_id: str = DEFAULT_MAJOR_ID) -> KnowledgeGraph:
+    """按专业取图谱实例；缺省为计算机科学。"""
+    if major_id not in _graphs:
+        _graphs[major_id] = KnowledgeGraph(major_id)
+    return _graphs[major_id]

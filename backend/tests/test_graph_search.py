@@ -1,5 +1,5 @@
 """知识图谱自然语言检索测试。"""
-from app.core.seed_knowledge import ALIASES
+from app.knowledge.majors.computer_science import ALIASES
 from app.services.graph_service import get_graph
 
 

@@ -13,14 +13,15 @@ from app.services.embedding_service import embed_local, embedding_signature
 
 logger = get_logger("vector")
 
-COLLECTION_NAME = "code_knowledge"
 # 索引结构版本：模型/归一化策略变化时用于触发重建
-INDEX_VERSION = "bge512-v2"
+INDEX_VERSION = "bge512-v3"
 
 
 class VectorStore:
-    def __init__(self):
+    def __init__(self, major_id: str = "cs"):
         self.cfg = get_settings()
+        self.major_id = major_id
+        self.collection_name = f"major_{major_id}"
         os.makedirs(self.cfg.chroma_dir, exist_ok=True)
         self.client = chromadb.PersistentClient(path=self.cfg.chroma_dir)
         model_name, dim = embedding_signature()
@@ -31,21 +32,25 @@ class VectorStore:
             "index_version": INDEX_VERSION,
         }
         self.collection = self._open_collection(model_name, dim)
-        logger.info(f"📚 ChromaDB 集合加载: {self.collection.count()} 条文档（{model_name} {dim} 维）")
+        logger.info(
+            f"📚 [{major_id}] ChromaDB 集合加载: "
+            f"{self.collection.count()} 条文档（{model_name} {dim} 维）"
+        )
 
     def _open_collection(self, model_name: str, dim: int):
         """打开现有集合；模型/维度/索引版本不匹配时自动清空重建。"""
+        name = self.collection_name
         try:
             collection = self.client.get_or_create_collection(
-                name=COLLECTION_NAME, metadata=self._meta,
+                name=name, metadata=self._meta,
             )
         except Exception as e:
             logger.warning(f"向量库打开失败，尝试重建: {e}")
             try:
-                self.client.delete_collection(COLLECTION_NAME)
+                self.client.delete_collection(name)
             except Exception:
                 pass
-            return self.client.get_or_create_collection(name=COLLECTION_NAME, metadata=self._meta)
+            return self.client.get_or_create_collection(name=name, metadata=self._meta)
 
         meta = collection.metadata or {}
         old_model = str(meta.get("embedding_model", ""))
@@ -59,8 +64,8 @@ class VectorStore:
                 f"向量库 embedding 标识不匹配（{old_model or '旧索引'} {old_dim or '?'} 维 "
                 f"/ {old_version or '旧版本'} -> {model_name} {dim} 维 / {INDEX_VERSION}），清空并重建"
             )
-            self.client.delete_collection(COLLECTION_NAME)
-            collection = self.client.get_or_create_collection(name=COLLECTION_NAME, metadata=self._meta)
+            self.client.delete_collection(name)
+            collection = self.client.get_or_create_collection(name=name, metadata=self._meta)
         return collection
 
     async def add_document(self, doc_id: str, text: str, metadata: Optional[dict] = None):
@@ -113,21 +118,21 @@ class VectorStore:
         return out
 
     def clear(self):
-        self.client.delete_collection(COLLECTION_NAME)
+        self.client.delete_collection(self.collection_name)
         self.collection = self.client.get_or_create_collection(
-            name=COLLECTION_NAME, metadata=self._meta,
+            name=self.collection_name, metadata=self._meta,
         )
-        logger.info("🗑️ 向量库已清空")
+        logger.info(f"🗑️ [{self.major_id}] 向量库已清空")
 
     def count(self) -> int:
         return self.collection.count()
 
 
-_vector = None
+_vectors: dict[str, VectorStore] = {}
 
 
-def get_vector() -> VectorStore:
-    global _vector
-    if _vector is None:
-        _vector = VectorStore()
-    return _vector
+def get_vector(major_id: str = "cs") -> VectorStore:
+    """按专业取向量库实例；缺省为计算机科学。"""
+    if major_id not in _vectors:
+        _vectors[major_id] = VectorStore(major_id)
+    return _vectors[major_id]

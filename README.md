@@ -22,9 +22,9 @@
 | 🏠 **个人练习本地化** | 日常练习的 BKT、错题本、答题历史、个性化题目全部存在浏览器 localStorage，教师接口读不到 |
 | 🏫 **班级统一作业** | 教师可拥有多个班级，通过邀请码加入学生，一次把同一份作业发布给一个或多个班；学生提交一次，服务端判分 |
 | 🧾 **判题方案化** | 出题时 LLM 同时生成一份可执行的 `grading_plan`；之后判分不调用 LLM，按方案确定性执行，无服务端 Key 也能批改 |
-| 📚 **知识源可插拔 + 我的书架** | 内置课程与用户上传电子书实现同一套 `KnowledgeSource` 协议，可混合检索、也可只用书架；新增 Obsidian / Notion 等语料只需注册插件，不改 Agent 与前端 |
+| 📚 **四专业知识库 + 多选检索** | 内置计算机科学、高等数学、大学物理、经济学四个专业知识库（各 50–80 节点），可同时勾选多个专业检索，来源标注专业名；与用户上传电子书实现同一套 `KnowledgeSource` 协议，可混合检索、也可只用书架 |
 | ⚡ **推理引擎轻量化** | 向量推理从 sentence-transformers + torch 换成 **FastEmbed + ONNX Runtime**，去掉 torch 依赖，模型加载约 0.1 秒，常驻内存约 293 MB |
-| 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip（SSE 不压缩）+ 分级缓存、MCP 工具服务、前端 `checkJs` 类型校验（0 错误）、34 条检索评测集、GitHub Actions 持续集成 |
+| 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip（SSE 不压缩）+ 分级缓存、MCP 工具服务、前端 `checkJs` 类型校验（0 错误）、84 条多专业检索评测集、GitHub Actions 持续集成 |
 | 🧩 **端侧 AI 与前端组件化** | 图谱页可选「端侧语义检索」（Transformers.js + ONNX Runtime Web，查询不出本机）；新增 `components` 组件层、IndexedDB 缓存、ESLint + Prettier 工具链 |
 
 > 详细插件开发约定见 [PLUGIN_DEV.md](PLUGIN_DEV.md)。
@@ -34,15 +34,24 @@
 ## 核心能力
 
 - **Agent 多轮工具调度**：`search_knowledge`（知识问答）/ `analyze_code_ast`（代码分析）/ `execute_code`（沙箱运行）/ `get_learning_path`（学情推荐）/ `generate_practice_questions`（出题练习），最多 3 轮规划 → 调工具 → 再规划，SSE 实时展示思考阶段。
-- **GraphRAG**：86 节点 / 93 条有效关系（数据结构、算法、操作系统、计算机网络、数据库）+ ChromaDB 向量检索，向量由 **bge-small-zh-v1.5**（FastEmbed/ONNX，512 维真实语义 Embedding）生成；图谱提供结构关系，向量提供教材片段。
-- **我的书架 / 知识源插件**：用户可上传 **PDF / Word(.docx) / TXT / Markdown / EPUB**，后台自动解析（**扫描版 PDF 自动本地 OCR**）、结构感知切片、本地向量化；与内置课程**组合检索**，也可取消内置课程实现**只用书架**。书籍按用户隔离，检索结果带书名/章节/页码出处。
+- **多专业 GraphRAG**：内置四个专业知识库，每个专业独立图谱与向量集合，可多选合并检索：
+
+  | 专业 | 节点 | 关系 | 教材片段 | 覆盖范围 |
+  |---|---|---|---|---|
+  | 计算机科学 | 80 | 89 | 14 | 数据结构、算法、操作系统、计算机网络、数据库 |
+  | 高等数学 | 78 | 96 | 10 | 极限、导数与中值定理、积分、级数、微分方程 |
+  | 大学物理 | 74 | 91 | 10 | 力学、振动波动、热学、电磁学、光学、近代物理 |
+  | 经济学 | 77 | 89 | 10 | 供求与弹性、消费者/厂商、市场结构、宏观政策与增长 |
+
+  向量由 **bge-small-zh-v1.5**（FastEmbed/ONNX，512 维）生成；图谱提供结构关系，向量提供教材片段。
+- **我的书架 / 知识源插件**：用户可上传 **PDF / Word(.docx) / TXT / Markdown / EPUB**，后台自动解析（**扫描版 PDF 自动本地 OCR**）、结构感知切片、本地向量化；与所选专业**组合检索**，也可取消全部专业实现**只用书架**。书籍按用户隔离，检索结果带书名/章节/页码出处。
 - **Reranker 重排序**：向量粗召回 Top-K 后二次重排——规则重排（图谱关联加权 + 余弦相似度）；若请求携带智谱 Key，自动升级为 **embedding-3（2048 维）** 语义重排。
 - **Agent 错误自恢复**：工具调用失败自动重试一次；仍失败则降级为 LLM 直接推理作答，并在回答前明确提示「工具暂时不可用」，不会直接抛错给用户。
 - **代码分析**：Python AST 检测嵌套循环、递归、死循环、复杂度启发式；pycodestyle 风格检查。
 - **安全执行**：subprocess 沙箱 + 危险模块黑名单 + 超时；可选 Docker 模式（当前镜像未内置 docker CLI，默认 subprocess）。
 - **内容安全**：输入侧识别并剥离提示词注入（忽略指令、索取系统提示词、越狱模板），输出侧对系统命令、递归删除、反弹连接等高风险代码附加风险提示；全部规则本地执行，不依赖外部审核服务。
 - **MCP 工具服务**：除内置 Function Calling 外，另提供 stdio MCP Server（`initialize` / `tools/list` / `tools/call`），把知识检索、AST 分析、沙箱执行、学习路径四个能力暴露给支持 MCP 的客户端。
-- **检索评测**：34 条人工标注问题（问题 → 期望知识节点），`python scripts/eval_retrieval.py` 输出 Recall@5 与 MRR，本地链路实测 Recall@5 100% / MRR 0.947。
+- **检索评测**：84 条人工标注问题（四个专业，问题 → 期望知识节点），`python scripts/eval_retrieval.py [--major cs|math|physics|econ]` 输出 Recall@5 与 MRR。本地链路实测：CS 100% / 0.932，高数 94.4% / 0.880，大物 100% / 0.969，经济学 100% / 0.919；总体 Recall@5 98.8%、MRR 0.925。
 - **个人学情**：本地 BKT 掌握度、错题本、今日统计、近 7 天曲线、图谱 hover 联动；可打开「个人学情档案」逐知识点查看掌握度 / 趋势 / 来源 / 错题，并调用自己的 LLM 生成整体或单知识点分析；对话与最近一份 AI 分析也会在本地保存，刷新后可恢复；支持导出 / 导入 / 清空。
 - **统一作业**：教师多班级、邀请码、作业快照、学生一次提交、服务端确定性判分、教师看板。
 - **判题方案**：选择题答案键、编程题测试用例、AST 规则、关键词规则、PEP8 规则等；按规则权重聚合。
@@ -71,7 +80,7 @@
 │  ├─ Agent（工具调度 + 本地学情摘要，不持久化）          │
 │  ├─ 出题：LLM 生成题目 + grading_plan                 │
 │  ├─ 判题：PlanBasedGrader（不调用 LLM）                │
-│  ├─ GraphRAG：NetworkX + Chroma + Reranker（512 维）    │
+│  ├─ 多专业 GraphRAG：NetworkX + Chroma + Reranker      │
 │  ├─ AST / pycodestyle / subprocess 沙箱               │
 │  └─ 班级域：classroom.json                             │
 └──────────────┬──────────────────────────────────────┘
@@ -182,8 +191,9 @@ cd backend
 python scripts/eval_retrieval.py
 ```
 
-34 条人工标注问题，输出 Recall@5 与 MRR（本地 bge-small + 别名/多实体召回 + 规则重排，不需要任何 API Key）。
-当前结果：**Recall@5 100%（34/34）、MRR 0.947**。
+84 条人工标注问题（CS 34 / 高数 18 / 大物 16 / 经济学 16），输出各专业 Recall@5 与 MRR（本地 bge-small + 别名/多实体召回 + 规则重排，不需要任何 API Key）。
+当前结果：**总体 Recall@5 98.8%（83/84）、MRR 0.925**；分专业为 CS 100% / 0.932、高数 94.4% / 0.880、大物 100% / 0.969、经济学 100% / 0.919。
+按专业运行：`python scripts/eval_retrieval.py --major math`。
 
 ### MCP 工具服务（可选）
 
@@ -241,7 +251,8 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 - 顶部「知识库」→ 上传 PDF / Word(.docx) / TXT / Markdown / EPUB（单文件默认 ≤ 200MB，可用 `BOOK_MAX_MB` 调整；上传分块落盘，不整体占内存）
 - 上传后后台执行：解析 → 章节/页码感知切片 → bge 向量化 → 入库；列表实时显示进度
-- 勾选书籍即可与内置课程一起检索；取消「内置课程库」即切换为**纯书架模式**（知识源替换）
+- 可同时勾选计算机科学 / 高等数学 / 大学物理 / 经济学中的任意多个专业，来源标签直接显示专业名；再叠加书籍即为混合检索
+- 取消全部专业并只勾选书籍即切换为**纯书架模式**（知识源替换）
 - 书籍仅上传者可见；回答可标注《书名》章节/页码；删除书籍会同步清理向量
 - 扫描版 PDF 自动走**本地 OCR**（RapidOCR + pypdfium2，中英文，无需联网或 API Key；可用 `BOOK_OCR_MODE=off` 关闭）；识别结果按页缓存，重建索引或中断后只补未完成的页；手写体、低清晰度扫描件识别效果有限；单本默认最多 OCR 1000 页（`BOOK_OCR_MAX_PAGES`）；旧版 `.doc` 请另存为 `.docx`
 - 知识源通过 `KnowledgeSource` 协议插件化，新增来源无需改 Agent/对话链路，详见 [PLUGIN_DEV.md](PLUGIN_DEV.md)
@@ -256,8 +267,8 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 ### 🗺️ 图谱
 
-- 86 节点 / 93 边，SVG 力导向
-- 缩放、拖拽、分类筛选、搜索定位
+- 右上角切换专业（计算机科学 / 高等数学 / 大学物理 / 经济学），每个专业独立图谱：CS 80 节点 / 89 边，高数 78 / 96，大物 74 / 91，经济学 77 / 89
+- SVG 力导向；缩放、拖拽、分类筛选、搜索定位（搜索范围随当前专业）
 - hover 展示本地掌握度、错题次数与前置关系
 - 可选「端侧语义检索」：浏览器内向量化并排序，查询不出本机；失败自动回退服务端
 
@@ -309,7 +320,11 @@ X-LLM-Model: <可选，覆盖预设模型>
 
 ### 知识库 · 我的书架
 
-`/api/chat/stream` 与 `/api/chat/quick` 额外接收 `knowledge_sources`（`builtin` / `books`）与 `book_ids`，用于本次请求的知识范围。
+`/api/chat/stream` 与 `/api/chat/quick` 额外接收：
+
+- `majors`：专业 ID 列表（`cs` / `math` / `physics` / `econ`，可多选），缺省为 `["cs"]`
+- `book_ids`：本次使用的书籍 ID
+- `knowledge_sources`：兼容旧客户端的知识源 ID（`builtin` 会映射到 `major:cs`，`books` 为书架）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -348,9 +363,11 @@ X-LLM-Model: <可选，覆盖预设模型>
 | POST | `/api/code/style` | PEP8 检查 |
 | POST | `/api/code/execute` | 沙箱执行 |
 | POST | `/api/code/test` | 沙箱 + 测试用例 |
-| GET | `/api/knowledge/graph` | 完整图谱 |
-| GET | `/api/knowledge/search?query=` | 节点搜索 |
-| GET | `/api/knowledge/node/{id}` | 节点详情 |
+| GET | `/api/knowledge/majors` | 可选专业列表（节点 / 关系 / 片段数） |
+| GET | `/api/knowledge/graph?major=` | 完整图谱（`major` 缺省 `cs`） |
+| GET | `/api/knowledge/search?query=&major=` | 节点搜索（按专业） |
+| GET | `/api/knowledge/node/{id}?major=` | 节点详情（按专业） |
+| GET | `/api/knowledge/stats?major=` | 图谱统计（按专业） |
 | GET | `/health` | 健康检查 |
 | GET | `/api/metrics` | 运行指标（teacher）🔐 |
 
@@ -392,8 +409,9 @@ X-LLM-Model: <可选，覆盖预设模型>
 | `SANDBOX_MODE` | `subprocess` | `auto` / `docker` / `subprocess` |
 | `SANDBOX_TIMEOUT` | `5` | 沙箱超时 |
 | `DATA_DIR` | `./data` | 数据目录 |
-| `CHROMA_DIR` | `./data/chroma` | 向量库 |
-| `GRAPH_FILE` | `./data/knowledge_graph.json` | 图谱文件 |
+| `CHROMA_DIR` | `./data/chroma` | 向量库（每个专业一个 `major_<id>` 集合） |
+| `GRAPH_DIR` | `./data/graphs` | 每专业一个图谱文件 `<major>.json` |
+| `GRAPH_FILE` | `./data/knowledge_graph.json` | 旧版单文件图谱，仅在 `graphs/cs.json` 不存在时迁移一次 |
 | `HF_ENDPOINT` | `https://hf-mirror.com` | 模型下载源；可改为 `https://huggingface.co` |
 | `EMBEDDING_CACHE_DIR` | `./data/models` | FastEmbed 模型缓存目录（首次约 91 MB） |
 | `BOOKS_DIR` | `./data/books` | 我的书架原始文件、切片与索引 |
@@ -424,9 +442,9 @@ X-LLM-Model: <可选，覆盖预设模型>
 
 ### 知识源路由
 
-- 内置课程与用户书架都实现 `KnowledgeSource` 协议，由 `KnowledgeRouter` 并行检索、去重、按余弦分融合。
-- 内置源（`builtin`）继续提供知识图谱节点/前后置关系；书架源（`books`）只提供用户书籍片段。
-- 请求只传 `books` 时即进入**替换模式**，不查内置课程；传 `builtin + books` 为混合模式。
+- 专业知识库与用户书架都实现 `KnowledgeSource` 协议，由 `KnowledgeRouter` 并行检索、去重、按余弦分融合。
+- 专业源 ID 为 `major:cs` / `major:math` / `major:physics` / `major:econ`，名称直接使用专业名；书架源（`books`）只提供用户书籍片段。
+- 请求只传 `books` 时即进入**替换模式**，不查专业知识库；多专业与 `books` 同时存在即为混合模式；旧客户端的 `builtin` 自动映射到 `major:cs`。
 - 新增知识源（Obsidian/Notion/网页语料等）：实现协议并在 `app/knowledge/registry.py` 注册，无需改 Agent 与前端。
 - 用户书籍按 `user_books_<sha1(username)>` 分 collection 存储，`book_id` 元数据过滤；接口层校验 owner。
 
@@ -440,8 +458,9 @@ X-LLM-Model: <可选，覆盖预设模型>
 | `backend/data/classroom.json` | 班级 / 作业 / 提交；原子写 + `.bak`，单进程 RLock |
 | `backend/data/bkt_data.json` | BKT 掌握度与答题历史；原子写 + 文件锁 |
 | `backend/data/wrong_book.json` | 错题本；原子写 + 文件锁 |
-| `backend/data/knowledge_graph.json` | 86 节点 / 93 边种子（数据结构 / 算法 / 操作系统 / 网络 / 数据库） |
-| `backend/data/chroma/` | 内置向量库（bge-small-zh-v1.5，512 维，14 条教材片段）+ 用户书架向量 |
+| `backend/data/graphs/` | 四个专业的图谱：`cs.json`（80 节点 / 89 边）/ `math.json`（78 / 96）/ `physics.json`（74 / 91）/ `econ.json`（77 / 89） |
+| `backend/data/knowledge_graph.json` | 旧版单文件图谱，首次启动迁移为 `graphs/cs.json` |
+| `backend/data/chroma/` | 专业知识向量库（`major_<id>`，bge-small-zh-v1.5 512 维，共 44 条教材片段）+ 用户书架向量 |
 | `backend/data/books/` | 用户上传的原始电子书、切片 JSON 与书架索引 `index.json`（按用户目录隔离） |
 
 浏览器本地：

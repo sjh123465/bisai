@@ -181,7 +181,7 @@
           <span>连接中</span>
         </span>
         <span id="user-chip" class="user-chip hidden"></span>
-        <button id="btn-books" onclick="openBooks()" title="知识范围：内置课程" class="btn btn-ghost btn-sm">
+        <button id="btn-books" onclick="openBooks()" title="知识范围：计算机科学" class="btn btn-ghost btn-sm">
           <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-book"></use></svg>
           <span>知识库</span>
           <span id="books-count" class="books-count hidden">0</span>
@@ -426,10 +426,12 @@
       <div class="panel-head flex items-start justify-between gap-4">
         <div>
           <div class="eyebrow">Knowledge graph</div>
-          <h2 class="panel-title mt-1">计算机学科知识图谱</h2>
+          <h2 class="panel-title mt-1">学科知识图谱</h2>
           <p class="panel-sub" id="graph-stats">加载中...</p>
         </div>
         <div class="flex items-center gap-3">
+          <select id="graph-major" onchange="switchGraphMajor(this.value)"
+                  class="form-input text-sm" style="min-width:150px" aria-label="选择专业"></select>
           <span class="footnote hidden sm:inline">滚轮缩放 · 拖动平移</span>
           <button onclick="loadGraph()" class="btn btn-ghost btn-sm">
             <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-refresh"></use></svg>刷新
@@ -897,8 +899,8 @@
   <div class="modal-panel books-modal-panel">
     <div class="modal-head">
       <div>
-        <h2 class="modal-title">知识库 · 我的书架</h2>
-        <p class="modal-sub">内置课程与上传书籍可组合检索。书籍只对本人生效，原文保存在本机服务端，不会上传到第三方。</p>
+        <h2 class="modal-title">知识库 · 知识范围</h2>
+        <p class="modal-sub">可同时勾选多个专业知识库，并叠加自己上传的书籍。书籍只对本人生效，原文保存在本机服务端，不会上传到第三方。</p>
       </div>
       <button onclick="closeBooks()" class="modal-close" aria-label="关闭">
         <svg class="cm-icon cm-icon-lg" aria-hidden="true"><use href="#i-x"></use></svg>

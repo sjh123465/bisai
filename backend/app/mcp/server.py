@@ -27,7 +27,7 @@ SERVER_INFO = {"name": "codementor", "version": "1.0.0"}
 TOOLS = [
     {
         "name": "search_knowledge",
-        "description": "在 CodeMentor 内置课程知识库中检索知识点与教材片段，返回命中节点、前置关系与出处。",
+        "description": "在 CodeMentor 内置专业知识库中检索知识点与教材片段，返回命中节点、前置关系与出处。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -84,7 +84,7 @@ async def _call_tool(name: str, args: dict) -> str:
         if not query:
             return "缺少 query 参数"
         top_k = int(args.get("top_k") or 5)
-        result = await get_knowledge_router().retrieve(query, source_ids=["builtin"], top_k=top_k)
+        result = await get_knowledge_router().retrieve(query, top_k=top_k)
         formatted = get_knowledge_router().format_for_llm(result)
         return formatted or "未检索到相关内容"
 

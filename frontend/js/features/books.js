@@ -15,11 +15,20 @@ import {
 } from '../core/knowledgeScope.js';
 
 let _books = [];
+let _majors = [];
 let _pollTimer = null;
 let _maxMb = 200;
 let _ocrMode = 'auto';
 let _formats = ['PDF', 'Word', 'TXT', 'Markdown', 'EPUB'];
 let _modalOpen = false;
+
+// 专业列表接口不可用时的兜底展示，保证选择器始终可操作
+const FALLBACK_MAJORS = [
+  { id: 'cs', name: '计算机科学' },
+  { id: 'math', name: '高等数学' },
+  { id: 'physics', name: '大学物理' },
+  { id: 'econ', name: '经济学' },
+];
 
 const ALLOWED_EXT = ['.pdf', '.docx', '.txt', '.md', '.markdown', '.epub'];
 const STATUS_META = {
@@ -59,6 +68,22 @@ function _statusLabel(status) {
   return `<span class="book-status status-${tone}">${escapeHtml(label)}</span>`;
 }
 
+function _majorList() {
+  return _majors.length ? _majors : FALLBACK_MAJORS;
+}
+
+async function _loadMajors() {
+  if (_majors.length) return;
+  try {
+    const resp = await fetch('/api/knowledge/majors');
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    if (Array.isArray(data.majors) && data.majors.length) _majors = data.majors;
+  } catch (_) {
+    // 接口不可用时使用本地兜底列表，不阻塞知识库弹层
+  }
+}
+
 function _selectedTitles() {
   const scope = getKnowledgeScope();
   return _books.filter(b => b.status === 'ready' && scope.books.includes(b.id));
@@ -66,11 +91,11 @@ function _selectedTitles() {
 
 function _scopeLabel() {
   const scope = getKnowledgeScope();
-  const parts = [];
-  if (scope.builtin) parts.push('内置课程');
+  const names = _majorList()
+    .filter(m => scope.majors.includes(m.id))
+    .map(m => m.name);
   const titles = _selectedTitles().map(b => `《${b.title}》`);
-  if (titles.length) parts.push(titles.join('、'));
-  return parts.join(' + ') || '内置课程';
+  return names.concat(titles).join(' + ') || '未选择';
 }
 
 function _updateHeader() {
@@ -78,7 +103,8 @@ function _updateHeader() {
   const count = document.getElementById('books-count');
   if (btn) btn.title = '知识范围：' + _scopeLabel();
   if (!count) return;
-  const n = _loggedIn() ? _selectedTitles().length : 0;
+  const scope = getKnowledgeScope();
+  const n = scope.majors.length + (_loggedIn() ? _selectedTitles().length : 0);
   if (n > 0) {
     count.textContent = String(n);
     count.classList.remove('hidden');
@@ -91,16 +117,25 @@ function _renderScope() {
   const box = document.getElementById('books-scope');
   if (!box) return;
   const scope = getKnowledgeScope();
-  box.innerHTML = `
-    <div class="books-scope-row">
+  const rows = _majorList().map(m => {
+    const stat = m.nodes ? `${m.nodes} 节点 · ${m.documents || 0} 篇片段` : '';
+    return `
       <label class="books-check">
-        <input type="checkbox" ${scope.builtin ? 'checked' : ''} onchange="toggleBuiltinScope(this.checked)">
+        <input type="checkbox" ${scope.majors.includes(m.id) ? 'checked' : ''}
+               onchange="toggleMajorScope('${m.id}', this.checked)">
         <span class="books-check-text">
-          <strong>内置课程库</strong>
-          <span class="footnote">86 节点 · 14 篇教材片段 · 图谱 + 向量</span>
+          <strong>${escapeHtml(m.name)}</strong>
+          ${stat ? `<span class="footnote">${escapeHtml(stat)}</span>` : ''}
         </span>
-      </label>
-      <span class="book-scope-note">当前：${escapeHtml(_scopeLabel())}</span>
+      </label>`;
+  }).join('');
+  box.innerHTML = `
+    <div class="books-scope-row books-majors">
+      <div class="books-majors-head">
+        <span class="eyebrow">专业知识库（可多选）</span>
+        <span class="book-scope-note">当前：${escapeHtml(_scopeLabel())}</span>
+      </div>
+      ${rows}
     </div>`;
 }
 
@@ -113,7 +148,7 @@ function _renderBooks() {
   if (!_loggedIn()) {
     box.innerHTML = `
       <div class="books-empty">
-        <p>登录后可以上传自己的 PDF / Word / 电子书，和内置课程一起检索。</p>
+        <p>登录后可以上传自己的 PDF / Word / 电子书，和专业知识库一起检索。</p>
         <button class="btn btn-primary btn-sm mt-2" onclick="openLogin()">登录</button>
       </div>`;
     _updateUploadHint(formats);
@@ -192,10 +227,11 @@ function _schedulePoll() {
   }
 }
 
-export function openBooks() {
+export async function openBooks() {
   _modalOpen = true;
   document.getElementById('books-modal')?.classList.remove('hidden');
   _clearMsg();
+  await _loadMajors();
   _renderScope();
   _renderBooks();
   _updateHeader();
@@ -209,6 +245,7 @@ export function closeBooks() {
 }
 
 export async function refreshBooks({ silent = false } = {}) {
+  await _loadMajors();
   if (!_loggedIn()) {
     _books = [];
     _renderScope();
@@ -282,11 +319,14 @@ export async function handleBookFile(event) {
   }
 }
 
-export function toggleBuiltinScope(checked) {
+export function toggleMajorScope(majorId, checked) {
   const scope = getKnowledgeScope();
-  const saved = saveKnowledgeScope({ builtin: !!checked, books: scope.books });
-  if (!checked && saved.books.length === 0) {
-    _msg('至少保留一个知识源：请先勾选一本可用书籍', false);
+  const majors = checked
+    ? [...new Set([...scope.majors, majorId])]
+    : scope.majors.filter(id => id !== majorId);
+  const saved = saveKnowledgeScope({ majors, books: scope.books });
+  if (!checked && saved.majors.length === 0 && saved.books.length === 0) {
+    _msg('至少保留一个知识范围：请勾选一个专业或一本可用书籍', false);
   }
   _renderScope();
   _updateHeader();
@@ -297,7 +337,7 @@ export function toggleBookScope(bookId, checked) {
   const books = checked
     ? [...new Set([...scope.books, bookId])]
     : scope.books.filter(id => id !== bookId);
-  saveKnowledgeScope({ builtin: scope.builtin, books });
+  saveKnowledgeScope({ majors: scope.majors, books });
   _renderScope();
   _renderBooks();
   _updateHeader();
@@ -336,7 +376,7 @@ Object.assign(window, {
   closeBooks,
   refreshBooks,
   handleBookFile,
-  toggleBuiltinScope,
+  toggleMajorScope,
   toggleBookScope,
   deleteBook,
   reindexBook,

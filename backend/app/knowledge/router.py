@@ -8,9 +8,10 @@ from app.core.logger import get_logger
 from app.knowledge.base import KnowledgeChunk, KnowledgeResult
 from app.knowledge.registry import (
     BOOK_SOURCE_ID,
-    BUILTIN_SOURCE_ID,
+    DEFAULT_MAJOR_SOURCE_ID,
     get_knowledge_source,
     list_knowledge_sources,
+    source_label,
 )
 
 logger = get_logger("knowledge")
@@ -29,11 +30,11 @@ class KnowledgeRouter:
     ) -> KnowledgeResult:
         """按选中的知识源并行检索并合并。
 
-        - source_ids 为空 → 默认只查内置课程（保持旧行为）
+        - source_ids 为空 → 默认只查计算机科学（保持旧行为）
         - 显式只选 books 但没登录/没选书 → 返回空结果（真正的“替换”模式）
-        - books 源会在没有可用书时自动跳过，不影响内置课程
+        - books 源会在没有可用书时自动跳过，不影响专业知识库
         """
-        requested = [str(s) for s in (source_ids or [BUILTIN_SOURCE_ID]) if s]
+        requested = [str(s) for s in (source_ids or [DEFAULT_MAJOR_SOURCE_ID]) if s]
         requested = list(dict.fromkeys(requested))
         sources = []
         for sid in requested:
@@ -95,16 +96,22 @@ class KnowledgeRouter:
         user_id: Optional[str] = None,
         book_titles: Optional[list[str]] = None,
     ) -> str:
-        ids = source_ids or [BUILTIN_SOURCE_ID]
+        ids = source_ids or [DEFAULT_MAJOR_SOURCE_ID]
         labels = []
-        if BUILTIN_SOURCE_ID in ids:
-            labels.append("内置课程库")
-        if BOOK_SOURCE_ID in ids and user_id:
-            titles = [t for t in (book_titles or []) if t]
-            if titles:
-                labels.append("我的书架（" + "、".join(f"《{t}》" for t in titles) + "）")
-            else:
-                labels.append("我的书架（未选择书籍）")
+        for sid in ids:
+            if sid == BOOK_SOURCE_ID:
+                if not user_id:
+                    continue
+                titles = [t for t in (book_titles or []) if t]
+                if titles:
+                    labels.append("我的书架（" + "、".join(f"《{t}》" for t in titles) + "）")
+                else:
+                    labels.append("我的书架（未选择书籍）")
+                continue
+            name = source_label(sid)
+            if name:
+                labels.append(name)
+        labels = list(dict.fromkeys(labels))
         return " + ".join(labels) if labels else "无"
 
     @staticmethod
@@ -131,13 +138,16 @@ class KnowledgeRouter:
                     names = [d.get("name", d["id"]) for d in downs]
                     parts.append(f"  ➡️ [{nid}] 的后续知识: {', '.join(names)}")
 
-        builtin = [c for c in result.chunks if c.source_type == "builtin"][:max_chunks]
+        major_chunks = [c for c in result.chunks if c.source_type == "major"][:max_chunks]
         books = [c for c in result.chunks if c.source_type == "book"][:max_chunks]
 
-        if builtin:
-            parts.append("\n## 📖 内置课程片段")
-            for i, chunk in enumerate(builtin, 1):
-                source = chunk.metadata.get("source") or chunk.source_name or "内置课程"
+        groups: dict[str, list[KnowledgeChunk]] = {}
+        for chunk in major_chunks:
+            groups.setdefault(chunk.source_name or "专业知识库", []).append(chunk)
+        for name, items in groups.items():
+            parts.append(f"\n## 📖 {name}知识片段")
+            for i, chunk in enumerate(items, 1):
+                source = chunk.metadata.get("source") or name
                 parts.append(f"[片段{i} | 来源: {source}]\n{chunk.text}")
 
         if books:
