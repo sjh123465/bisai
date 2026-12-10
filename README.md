@@ -118,6 +118,16 @@
 - 磁盘预留 **约 740 MB**：完整后端 venv 约 620 MB（含 fastembed/onnxruntime/chromadb/OCR），bge-small 模型约 91 MB（无需 torch），前端 vendor 约 12 MB（含端侧 ONNX 运行时 9.6 MB）
 - 网络：首次启动需下载 bge-small 模型；默认走 `HF_ENDPOINT=https://hf-mirror.com` 镜像；端侧检索首次需下载约 24 MB 模型
 
+### Windows 一键启动
+
+首次使用先按下方「源码运行」安装依赖，之后直接双击根目录的 `start.bat`：
+
+- 若 8080 已有健康后端，只打开浏览器，不会重复启动；
+- 否则后台启动 uvicorn，等 `/health` 就绪后自动打开页面；
+- 日志写入 `logs/server.log` 与 `logs/server.err.log`，失败时窗口会保留并显示错误；
+- 停止后台服务：`Stop-Process -Id (Get-Content logs/server.pid)`；
+- 也可在 PowerShell 中运行：`powershell -ExecutionPolicy Bypass -File start.ps1`。
+
 ### 源码运行
 
 ```bash
