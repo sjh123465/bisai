@@ -291,3 +291,15 @@ class KnowledgeResult:
 - 测试：后端全量 `pytest`（覆盖率阈值 65%，实测约 68%），前端 `npm run test:unit`（Vitest 13 项）。
 - CI：ruff、pycodestyle、全量测试、四专业检索冒烟（Recall@5 ≥ 90%）、`npm audit`；`pip-audit` 当前为告警不阻断。
 - 一键启动：根目录 `start.bat` → `start.ps1`，复用或启动 8080、等待 `/health`、自动打开浏览器；日志与 PID 写入 `logs/`。
+
+### 5. 前端 TypeScript 核心模块
+
+- `frontend/src/core/{env,sse,chatStore,knowledgeScope}.ts` 是源码，`npm run build:frontend` 编译到 `frontend/js/core/`。
+- 编译产物必须一并提交；HTML 与 import 路径保持不变，浏览器运行时仍不需要 Node.js。
+- 修改这些模块时先改 TS 源再编译；CI 在 build 后执行 `git diff --exit-code -- frontend/js/core` 防止源码与产物漂移。
+
+### 6. 多模态链路
+
+- `POST /api/multimodal/describe` 只做截图转写，返回 `{ok, description, model}`，不生成最终回答。
+- 前端把 `description` 作为本轮 Prompt 的一部分，走正常的 `/api/chat/stream`，因此工具调度、GraphRAG 来源、停止生成、历史持久化全部复用。
+- 不要在视觉服务里直接回答用户问题，否则会绕过参考来源与内容安全链路。

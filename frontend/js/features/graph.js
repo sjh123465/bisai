@@ -448,20 +448,32 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       const info = data.node || {};
-      const up = (data.upstream || []).map(x => escapeHtml(x.name || x.id));
-      const down = (data.downstream || []).map(x => escapeHtml(x.name || x.id));
+      const upNames = (data.upstream || []).map(x => x.name || x.id);
+      const downNames = (data.downstream || []).map(x => x.name || x.id);
+      const up = upNames.map(x => escapeHtml(x));
+      const down = downNames.map(x => escapeHtml(x));
       const name = info.name || node.name;
+      const category = categoryLabels[info.category] || info.category || '';
+      const desc = String(info.description || '').trim();
+      // 把图谱上下文一起带进提问，AI 不必再猜节点含义与前后关系
+      const ask = [
+        `我在知识图谱里看到「${name}」${category ? `（${category}）` : ''}。`,
+        desc ? `简介：${desc}` : '',
+        upNames.length ? `前置知识：${upNames.join('、')}。` : '',
+        downNames.length ? `后继知识：${downNames.join('、')}。` : '',
+        '请结合这些关系系统讲解它，并给出一个具体例子。',
+      ].filter(Boolean).join(' ');
       box.innerHTML = `
         <div class="graph-detail-head">
           <strong>${escapeHtml(name)}</strong>
-          <span class="footnote">${escapeHtml(categoryLabels[info.category] || info.category || '')}</span>
+          <span class="footnote">${escapeHtml(category)}</span>
           <button class="tool-link ml-auto" onclick="hideGraphDetail()">收起</button>
         </div>
-        <p>${escapeHtml(info.description || '暂无描述')}</p>
+        <p>${escapeHtml(desc || '暂无描述')}</p>
         ${up.length ? `<p class="footnote">前置：${up.join('、')}</p>` : ''}
         ${down.length ? `<p class="footnote">后继：${down.join('、')}</p>` : ''}
         <div class="graph-actions">
-          <button class="btn btn-ghost btn-sm" onclick="sendQuick(${jsStr(name)})">就此提问</button>
+          <button class="btn btn-ghost btn-sm" onclick="sendQuick(${jsStr(ask)})">结合图谱提问</button>
         </div>`;
     } catch (e) {
       box.innerHTML = `<p class="footnote">详情加载失败：${escapeHtml(e.message)}</p>`;

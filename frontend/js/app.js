@@ -6,9 +6,10 @@ import { API } from './core/env.js';
 import { addMessage, updateMessage, jsStr, escapeHtml, formatChatTime } from './core/render.js';
 import { llmHeaders, hasLLMSettings } from './core/llmSettings.js';
 import { getWeakPoints } from './core/localStore.js';
-import { loadChatMessages, appendChatMessage, appendChatTurn, clearChatMessages } from './core/chatStore.js';
+import { loadChatMessages, appendChatMessage, clearChatMessages } from './core/chatStore.js';
 import {
   sendMessage,
+  sendPrompt,
   sendQuick,
   startFromCard,
   trackTopics,
@@ -17,7 +18,6 @@ import {
   isChatStreaming,
   setChatHistory,
   clearChatHistory,
-  pushChatMessage,
 } from './features/chat.js';
 // 设置窗口与班级/作业 UI 通过 window 暴露内联事件入口
 import './features/settings.js';
@@ -473,15 +473,21 @@ window.toggleTheme = toggleTheme;
   async function uploadImage(event) {
     const file = event.target.files[0];
     if (!file) return;
+    event.target.value = '';
     if (!hasLLMSettings()) {
       window.requireLLMConfigured?.();
-      event.target.value = '';
+      return;
+    }
+    if (isChatStreaming()) {
+      showToast('请等待当前回答生成完成后再上传图片', 'info');
       return;
     }
     const reader = new FileReader();
     reader.onload = async (e) => {
       const dataUrl = e.target.result;   // 完整 data URL，保留真实 MIME（png/jpeg 等）
-      const q = document.getElementById('user-input').value.trim() || '这张图里有什么算法或数据结构？请详细讲解。';
+      const input = document.getElementById('user-input');
+      const q = input.value.trim() || '这张图里有什么算法或数据结构？请详细讲解。';
+      input.value = '';
       const userTime = new Date().toISOString();
       const userLabel = `[图片] ${file.name}\n${q}`;
       hideWelcome();
@@ -489,28 +495,39 @@ window.toggleTheme = toggleTheme;
       // 直接在用户消息后追加图片预览（文件名可能来自本地任意字符，必须转义）
       const bubble = wrap.querySelector('.prose-cm');
       bubble.innerHTML = `<div><div class="text-xs text-slate-400 mb-1">上传图片：${escapeHtml(file.name)}</div><img src="${e.target.result}" class="max-w-xs rounded-lg inline-block" /><div class="mt-1 text-xs text-slate-400">${escapeHtml(q)}</div></div>`;
+      window.__cmLastQuery = q;
 
-      const aiWrap = addMessage('assistant', '正在识别图片...', true);
+      const ph = addMessage('assistant', '正在识别图片内容（OCR / 代码 / 结构）…', true);
       try {
-        const res = await fetch('/api/multimodal/analyze', {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({image: dataUrl, question: q})
+        const res = await fetch(API + '/multimodal/describe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: dataUrl, question: q }),
         }).then(r => r.json());
-        if (res.ok) {
-          updateMessage(aiWrap, res.answer, false);
-          _offerCodeAnalysis(aiWrap, res.answer);
-          pushChatMessage('user', userLabel);
-          pushChatMessage('assistant', res.answer || '');
-          appendChatTurn(userLabel, res.answer || '', userTime, new Date().toISOString());
-        } else {
-          updateMessage(aiWrap, `${res.message || '多模态调用失败'}`, false);
+        ph.remove();
+        if (!res.ok) {
+          addMessage('assistant', res.message || '图片识别失败', false);
+          return;
         }
+        const desc = String(res.description || '').trim();
+        if (!desc) {
+          addMessage('assistant', '未能从图片中识别出有效内容，请换一张更清晰的截图。', false);
+          return;
+        }
+        // 融合链路：视觉模型只做转写，讲解交给 Agent（GraphRAG + 工具），回答因此带参考来源
+        const prompt = `【用户上传图片的识别结果】\n${desc}\n\n【用户问题】\n${q}\n\n请结合图片中的内容回答，排版清晰；涉及代码时给出可运行示例。`;
+        await sendPrompt(prompt, {
+          displayText: userLabel,
+          skipUserBubble: true,
+          userTime,
+          onEnd: (answer, aiWrap) => _offerCodeAnalysis(aiWrap, answer),
+        });
       } catch (err) {
-        updateMessage(aiWrap, `调用失败：${err}`, false);
+        ph.remove();
+        addMessage('assistant', `图片识别失败：${err.message}`, false);
       }
     };
     reader.readAsDataURL(file);
-    event.target.value = '';
   }
 
   // 可选 PWA：静态资源离线缓存，仅注册在 http(s) 环境下

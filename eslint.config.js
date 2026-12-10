@@ -3,7 +3,7 @@ import globals from "globals";
 
 export default [
   {
-    ignores: ["frontend/vendor/**", "node_modules/**", "frontend/js/**/*.min.js"],
+    ignores: ["frontend/vendor/**", "node_modules/**", "frontend/js/**/*.min.js", "frontend/src/**"],
   },
   {
     files: ["frontend/js/**/*.js"],

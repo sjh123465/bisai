@@ -2,14 +2,15 @@
   "name": "codementor-frontend",
   "version": "2.1.0",
   "private": true,
-  "description": "CodeMentor 前端工具链：类型检查、ESLint 与 Prettier（前端仍为零构建，运行时不依赖 Node.js）",
+  "description": "CodeMentor 前端工具链：核心模块 TypeScript 编译、类型检查、ESLint 与 Prettier（运行时仍为原生 ES Modules，不依赖 Node.js）",
   "type": "module",
   "scripts": {
     "lint": "eslint frontend/js",
     "lint:fix": "eslint frontend/js --fix",
-    "format": "prettier --write \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\" \"*.json\"",
-    "format:check": "prettier --check \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\"",
-    "typecheck": "tsc -p frontend/jsconfig.json",
+    "format": "prettier --write \"frontend/src/**/*.ts\" \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\" \"*.json\"",
+    "format:check": "prettier --check \"frontend/src/**/*.ts\" \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\"",
+    "build:frontend": "tsc -p frontend/tsconfig.build.json",
+    "typecheck": "tsc -p frontend/jsconfig.json && tsc -p frontend/tsconfig.build.json --noEmit",
     "test:unit": "vitest run"
   },
   "devDependencies": {

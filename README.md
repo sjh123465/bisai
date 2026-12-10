@@ -24,7 +24,7 @@
 | 🧾 **判题方案化** | 出题时 LLM 同时生成一份可执行的 `grading_plan`；之后判分不调用 LLM，按方案确定性执行，无服务端 Key 也能批改 |
 | 📚 **四专业知识库 + 多选检索** | 内置计算机科学、高等数学、大学物理、经济学四个专业知识库（各 50–80 节点），可同时勾选多个专业检索，来源标注专业名；与用户上传电子书实现同一套 `KnowledgeSource` 协议，可混合检索、也可只用书架 |
 | ⚡ **推理引擎轻量化** | 向量推理从 sentence-transformers + torch 换成 **FastEmbed + ONNX Runtime**，去掉 torch 依赖，模型加载约 0.1 秒，常驻内存约 293 MB |
-| 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip（SSE 不压缩）+ 分级缓存、MCP 工具服务、前端 `checkJs` 类型校验（0 错误）、84 条多专业检索评测集、GitHub Actions 持续集成 |
+| 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip（SSE 不压缩）+ 分级缓存、MCP 工具服务、核心模块 TypeScript + 前端 `checkJs` 类型校验（0 错误）、84 条多专业检索评测集、GitHub Actions 持续集成 |
 | 🧩 **端侧 AI 与前端组件化** | 图谱页可选「端侧语义检索」（Transformers.js + ONNX Runtime Web，查询不出本机）；新增 `components` 组件层、IndexedDB 缓存、ESLint + Prettier 工具链 |
 
 > 详细插件开发约定见 [PLUGIN_DEV.md](PLUGIN_DEV.md)。
@@ -55,13 +55,13 @@
 - **个人学情**：本地 BKT 掌握度、错题本、今日统计、近 7 天曲线、图谱 hover 联动；可打开「个人学情档案」逐知识点查看掌握度 / 趋势 / 来源 / 错题，并调用自己的 LLM 生成整体或单知识点分析；对话与最近一份 AI 分析也会在本地保存，刷新后可恢复；支持导出 / 导入 / 清空。
 - **统一作业**：教师多班级、邀请码、作业快照、学生一次提交、服务端确定性判分、教师看板。
 - **判题方案**：选择题答案键、编程题测试用例、AST 规则、关键词规则、PEP8 规则等；按规则权重聚合。
-- **多模态**：智谱 GLM-4V-Flash 截图答疑（需选择智谱 Key）。
+- **多模态融合**：智谱 GLM-4V-Flash 先把截图转写为结构化文本（OCR / 代码 / 公式 / 结构），再送入 Agent + GraphRAG 正常问答链路，回答带参考来源；识别到代码时仍可一键 AST 分析（需智谱 Key）。
 - **零构建前端**：ES Modules + 本地 vendor 依赖，断网可加载；语音提问、响应式布局、图谱缩放/筛选。
 - **端侧 AI（实验）**：图谱页可开启「端侧语义检索」，用 **Transformers.js + ONNX Runtime Web** 在浏览器内做向量化与余弦排序，查询不出本机；采用中文模型 bge-small-zh-v1.5（首次约 24 MB，之后浏览器缓存），wasm 运行时本地托管，加载失败或超时自动回退服务端检索。
 - **可靠性**：用户 / BKT / 错题本 / 图谱等 JSON 存储改为原子写入 + 进程内锁；SSE 增加 15 秒心跳与断连取消；LLM 对 429/5xx 做指数退避重试；每个请求分配 ID 写入日志与响应头。
 - **前端工程**：对话拆分到 `core/sse.js` + `features/chat.js`；ECharts 按需加载；PWA（manifest + Service Worker）缓存静态壳；移动端固定显示时间与复制入口。
 - **体验细节**：深色 / 浅色主题记忆、停止生成、参考来源折叠、弹层焦点圈定与 Esc 关闭、图谱节点详情卡。
-- **多模态 → 代码分析**：截图识别出的回答里若含代码，会出现「分析识别出的代码（AST）」按钮，一键送入 AST 分析，省去复制粘贴。
+- **多模态 → 代码分析**：截图经视觉模型转写并进入 Agent 回答；回答里若含代码，会出现「分析识别出的代码（AST）」按钮，一键送入 AST 分析，省去复制粘贴。
 
 ---
 
@@ -113,7 +113,7 @@
 ### 环境
 
 - **Python 3.11 / 3.12 / 3.13**（已在 3.13 验证；`chromadb` 需 >=1.5 才有 cp313 轮子，requirements 已适配）
-- 无需 Node.js（前端零构建；vendor 已本地化；Node 仅用于可选的 ESLint / 类型检查）
+- 无需 Node.js（核心模块的 TS 编译产物已提交，浏览器直接加载；Node 仅用于开发时编译与静态检查）
 - Docker 可选
 - 磁盘预留 **约 740 MB**：完整后端 venv 约 620 MB（含 fastembed/onnxruntime/chromadb/OCR），bge-small 模型约 91 MB（无需 torch），前端 vendor 约 12 MB（含端侧 ONNX 运行时 9.6 MB）
 - 网络：首次启动需下载 bge-small 模型；默认走 `HF_ENDPOINT=https://hf-mirror.com` 镜像；端侧检索首次需下载约 24 MB 模型
@@ -176,25 +176,28 @@ python -m ruff check app tests scripts
 python -m pytest tests -v
 ```
 
-当前测试集 **145 项**（后端），另有前端 Vitest 13 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **148 项**（后端），另有前端 Vitest 13 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
 ```bash
-npm install          # 只安装 ESLint / Prettier / TypeScript，运行时不依赖
-npm run lint         # ESLint：0 error
-npm run typecheck    # jsconfig checkJs：0 错误
-npm run format:check # Prettier：检查新增组件与 IndexedDB 模块
-npm run test:unit    # Vitest：SSE 解析与对话本地存储
+npm install
+npm run build:frontend # 编译 frontend/src 核心 TS → frontend/js/core
+npm run lint           # ESLint：0 error
+npm run typecheck      # jsconfig checkJs + TS build 配置：0 错误
+npm run format:check   # Prettier：检查 TS 源与新增组件
+npm run test:unit      # Vitest：SSE 解析、对话本地存储、知识范围弹层
 ```
 
-前端仍为零构建：工具链只用于静态检查，浏览器直接加载 ES Modules。
+核心模块（`env` / SSE 解析 / 对话本地存储 / 知识范围）以 TypeScript 编写，
+源码在 `frontend/src/core/`，编译产物提交到 `frontend/js/core/`；
+浏览器直接加载编译后的 ES Modules，运行时不需要 Node.js，其余模块仍为零构建。
 `frontend/types/globals.d.ts` 补充 vendor 全局库与 DOM 控件类型；
 `frontend/js/components/ui.js` 提供 toast / 模态框 / 骨架屏三个可复用单元。
 
 ### 持续集成
 
-`.github/workflows/ci.yml` 在 push / PR 时执行：`ruff check`、`pycodestyle`、全量后端测试（`app` 覆盖率阈值 65%）、四专业检索冒烟（Recall@5 < 90% 即失败）、`npm audit`、ESLint、`tsc`、Prettier 与 Vitest；并附带 `pip-audit` 依赖审计（告警不阻断）。FastEmbed 模型目录已做 CI 缓存。
+`.github/workflows/ci.yml` 在 push / PR 时执行：`ruff check`、`pycodestyle`、全量后端测试（`app` 覆盖率阈值 65%）、四专业检索冒烟（Recall@5 < 90% 即失败）、`npm audit`、TS 编译与产物一致性校验、ESLint、`tsc`、Prettier 与 Vitest；并附带 `pip-audit` 依赖审计（告警不阻断）。FastEmbed 模型目录已做 CI 缓存。
 
 ### 检索质量评测
 
@@ -253,7 +256,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 代码调试：沙箱运行 + AST 分析 + 苏格拉底式引导
 - **出题练习**：Agent 调 `generate_practice_questions` 工具，按知识点/难度/题型生成选择/判断/编程题，引导学生逐题作答
 - 学习路径：读取请求中携带的**本地学情摘要**（不落服务端），结合图谱前置关系
-- 截图答疑：需智谱 GLM；识别结果里含代码时会出现「分析识别出的代码（AST）」按钮，一键送入静态分析
+- 截图答疑：需智谱 GLM；视觉模型只做转写，随后进入同一条 Agent + GraphRAG 链路，回答带来源；识别结果里含代码时会出现「分析识别出的代码（AST）」按钮
 - 语音提问：Chrome / Edge Web Speech API
 - 思考步骤条：SSE `status` 旁路事件，不进入正文；等待工具/模型超过 15 秒时发送心跳，避免反向代理按空闲超时掐断
 - 断流保护：连接提前中断时提示「回答中断」并给出「重试本次回答」按钮；回答完成后显示本轮用时（秒）
@@ -285,6 +288,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 右上角切换专业（计算机科学 / 高等数学 / 大学物理 / 经济学），每个专业独立图谱：CS 80 节点 / 89 边，高数 78 / 96，大物 74 / 91，经济学 77 / 89
 - SVG 力导向；缩放、拖拽、分类筛选、搜索定位（搜索范围随当前专业）
 - hover 展示本地掌握度、错题次数与前置关系
+- 点击节点查看描述与前置/后继，可「结合图谱提问」：自动切回对话，并携带节点简介与前后关系，避免 AI 只看到孤立的节点名
 - 可选「端侧语义检索」：浏览器内向量化并排序，查询不出本机；失败自动回退服务端
 
 ### 📊 学情
@@ -331,6 +335,7 @@ X-LLM-Model: <可选，覆盖预设模型>
 | POST | `/api/exam/paper` | 批量出题（Key） |
 | POST | `/api/exam/grade` | 按题目快照中的方案判分；**不需要 Key** |
 | POST | `/api/analysis/personal` | 个人学情 LLM 分析（Key；只接收聚合后的掌握度 / 趋势 / 错题计数，不落盘） |
+| POST | `/api/multimodal/describe` | 截图转写（OCR / 代码 / 公式 / 结构），随后由 Agent 结合 GraphRAG 讲解（Key） |
 | GET | `/api/plugins` | 当前出题 / 判题插件元数据（不含用户数据） |
 
 ### 知识库 · 我的书架
@@ -500,7 +505,7 @@ X-LLM-Model: <可选，覆盖预设模型>
 |---|---|
 | 后端风格 | PEP 8，行宽上限 120，配置见 [`backend/setup.cfg`](backend/setup.cfg) |
 | 后端检查 | `cd backend && python -m pycodestyle app tests` —— 当前 **0 告警** |
-| 类型与注释 | Python 关键函数带类型标注 + 中文 docstring；前端 ES Modules + JSDoc，`jsconfig.json` 开启 `checkJs`，`tsc` 当前 0 错误 |
+| 类型与注释 | Python 关键函数带类型标注 + 中文 docstring；前端核心模块 TypeScript（源码 `frontend/src`，编译为 ES Modules），其余模块 JSDoc，`jsconfig.json` 开启 `checkJs`，`tsc` 当前 0 错误 |
 | 分层结构 | `app/{agents,core,routers,services,plugins}`，路由 / 服务 / 插件职责分离 |
 | 提交信息 | 采用 `feat:` / `fix:` / `docs:` / `refactor:` 前缀，附带中文说明 |
 | 敏感信息 | `.env` 已加入 `.gitignore`，仓库只保留 `.env.example` 模板 |
@@ -514,7 +519,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **145 个后端用例 + 13 个前端用例，全部通过**（后端约 20–40 秒，前端约 3 秒）。后端全量覆盖率实测 **68%**（CI 阈值 65%）。
+当前共 **148 个后端用例 + 13 个前端用例，全部通过**（后端约 20–40 秒，前端约 3 秒）。后端全量覆盖率实测 **68.5%**（CI 阈值 65%）。
 
 覆盖：
 
@@ -534,10 +539,11 @@ python -m pytest tests -v
 - 书架接口（上传、列表、删除、按用户隔离、owner 校验）
 - Embedding（FastEmbed 维度、小写归一化、三级回退、向量库元数据校验）
 - 多专业知识库（规模约束、图谱隔离、`major` 参数、跨专业合并检索与去重）
+- 多模态截图转写（无视觉模型 / 未配置 Key 的友好提示，确保讲解由 Agent 链路完成）
 - 图谱写接口鉴权（游客 401 / 学生 403 / 教师可写，节点与关系分别覆盖）、专业 ID 白名单校验、对话 `majors` 参数端到端传递
 - 知识范围弹层「确认范围」按钮接线、提示与关闭行为（Vitest + jsdom）
 - 停止生成 / 参考来源 SSE 事件、图谱 ETag 条件请求、知识 API OpenAPI 响应模型
-- 全量覆盖率 68%（CI 阈值 65%）、ruff 与 pycodestyle 双静态检查
+- 全量覆盖率 68.5%（CI 阈值 65%）、ruff 与 pycodestyle 双静态检查
 - 图谱检索与重排序（别名命中、「X的Y」消歧、对比问句多实体召回）
 - 内容安全（提示词注入检测与剥离、高风险代码提示）
 - GZip 与 SSE 流式兼容（`text/event-stream` 不压缩，普通 JSON 仍压缩）
@@ -552,7 +558,7 @@ python -m pytest tests -v
 - 沙箱是**比赛演示级安全**，不是生产级隔离；不要公网裸奔代码执行接口。
 - Docker 镜像未内置 docker CLI，`SANDBOX_MODE=auto` 会退化 subprocess；需要强隔离时请另行扩展。
 - 个人学情存在浏览器，清理浏览器数据/换设备会丢失；请使用导出/导入。
-- Web 前端没有构建链，所有逻辑为原生 ES Modules；规模再大建议迁移到 Vue/React。
+- 前端核心模块已用 TypeScript 编写并编译为 ES Modules，其余模块仍为原生 ES Modules；规模再大建议迁移到 Vue/React。
 - JSON 存储已做原子写入 + 进程内锁，但仍是单进程方案；多实例部署需迁移 SQLite/PostgreSQL。
 - 目前只支持 DeepSeek / 智谱两个 provider 预设；没有本地 Ollama 直连。
 - 端侧语义检索使用中文模型 bge-small-zh-v1.5（量化后约 24 MB），实测「红黑树」查询首位即「红黑树」（相似 65%）；首次使用需从镜像下载模型，网络过慢时会在 120 秒后提示超时并自动回退服务端检索。

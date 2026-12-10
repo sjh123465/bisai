@@ -7,66 +7,66 @@
  * - books ：当前勾选的用户书籍（book_ids）
  * 旧版本只保存 builtin 布尔值，读取时自动迁移为默认专业 cs。
  */
-
 const PREFIX = 'cm_knowledge_scope:';
 const DEFAULT_MAJORS = ['cs'];
-
 function _user() {
-  return localStorage.getItem('cm_user') || 'guest';
+    return localStorage.getItem('cm_user') || 'guest';
 }
-
 function _key() {
-  return PREFIX + _user();
+    return PREFIX + _user();
 }
-
 /** 读取当前账号的知识范围；默认只开计算机科学。 */
 export function getKnowledgeScope() {
-  try {
-    const raw = localStorage.getItem(_key());
-    if (raw) {
-      const s = JSON.parse(raw) || {};
-      let majors = Array.isArray(s.majors)
-        ? [...new Set(s.majors.filter(Boolean))]
-        : null;
-      // 旧版本：{ builtin: bool, books: [] }
-      if (majors === null) majors = s.builtin === false ? [] : [...DEFAULT_MAJORS];
-      const books = Array.isArray(s.books) ? [...new Set(s.books.filter(Boolean))] : [];
-      if (!majors.length && books.length === 0) majors = [...DEFAULT_MAJORS];
-      return { majors, books };
+    try {
+        const raw = localStorage.getItem(_key());
+        if (raw) {
+            const s = (JSON.parse(raw) || {});
+            let majors = Array.isArray(s.majors)
+                ? [...new Set(s.majors.filter((x) => typeof x === 'string' && x.length > 0))]
+                : null;
+            // 旧版本：{ builtin: bool, books: [] }
+            if (majors === null)
+                majors = s.builtin === false ? [] : [...DEFAULT_MAJORS];
+            const books = Array.isArray(s.books)
+                ? [...new Set(s.books.filter((x) => typeof x === 'string' && x.length > 0))]
+                : [];
+            if (!majors.length && books.length === 0)
+                majors = [...DEFAULT_MAJORS];
+            return { majors, books };
+        }
     }
-  } catch (_) { /* ignore broken local data */ }
-  return { majors: [...DEFAULT_MAJORS], books: [] };
+    catch {
+        /* ignore broken local data */
+    }
+    return { majors: [...DEFAULT_MAJORS], books: [] };
 }
-
 /** 保存知识范围；不允许专业与书籍都为空。 */
 export function saveKnowledgeScope(scope) {
-  const majors = [...new Set((scope.majors || []).filter(Boolean))];
-  const books = [...new Set((scope.books || []).filter(Boolean))];
-  const clean = { majors, books };
-  if (clean.majors.length === 0 && books.length === 0) clean.majors = [...DEFAULT_MAJORS];
-  localStorage.setItem(_key(), JSON.stringify(clean));
-  return clean;
+    const majors = [...new Set((scope.majors || []).filter(Boolean))];
+    const books = [...new Set((scope.books || []).filter(Boolean))];
+    const clean = { majors, books };
+    if (clean.majors.length === 0 && books.length === 0)
+        clean.majors = [...DEFAULT_MAJORS];
+    localStorage.setItem(_key(), JSON.stringify(clean));
+    return clean;
 }
-
 /** 构造 /api/chat 需要的知识范围字段。 */
 export function knowledgeSourcePayload() {
-  const s = getKnowledgeScope();
-  return {
-    majors: s.majors.length ? s.majors : [...DEFAULT_MAJORS],
-    // 书籍作为附加知识源；专业范围由 majors 字段表达
-    knowledge_sources: s.books.length ? ['books'] : [],
-    book_ids: s.books,
-  };
+    const s = getKnowledgeScope();
+    return {
+        majors: s.majors.length ? s.majors : [...DEFAULT_MAJORS],
+        // 书籍作为附加知识源；专业范围由 majors 字段表达
+        knowledge_sources: s.books.length ? ['books'] : [],
+        book_ids: s.books,
+    };
 }
-
 /** 书籍被删除/尚不可用时，从选择中剔除。 */
 export function pruneKnowledgeScope(readyBookIds) {
-  const s = getKnowledgeScope();
-  const ready = new Set(readyBookIds || []);
-  return saveKnowledgeScope({ majors: s.majors, books: s.books.filter(id => ready.has(id)) });
+    const s = getKnowledgeScope();
+    const ready = new Set(readyBookIds || []);
+    return saveKnowledgeScope({ majors: s.majors, books: s.books.filter((id) => ready.has(id)) });
 }
-
 export function removeBookFromScope(bookId) {
-  const s = getKnowledgeScope();
-  return saveKnowledgeScope({ majors: s.majors, books: s.books.filter(id => id !== bookId) });
+    const s = getKnowledgeScope();
+    return saveKnowledgeScope({ majors: s.majors, books: s.books.filter((id) => id !== bookId) });
 }

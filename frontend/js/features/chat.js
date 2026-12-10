@@ -33,11 +33,6 @@ export function clearChatHistory() {
   chatHistory = [];
 }
 
-/** 追加一条消息到内存历史（多模态等非流式回答使用） */
-export function pushChatMessage(role, content) {
-  chatHistory.push({ role, content });
-}
-
 /**
  * 发送一条消息：POST /api/chat/stream，按 SSE 事件增量渲染。
  * @returns {Promise<void>}
@@ -65,12 +60,39 @@ export async function sendMessage() {
 }
 
 /**
+ * 以指定 Prompt 发起一轮对话（多模态融合、图谱上下文等场景复用）。
+ * @param {string} prompt - 实际发给模型的内容
+ * @param {{displayText?:string, skipUserBubble?:boolean, userTime?:string, onEnd?:(answer:string, wrap:HTMLElement)=>void}} [options]
+ * @returns {Promise<void>}
+ */
+export async function sendPrompt(prompt, options = {}) {
+  if (isStreaming) return;
+  const message = String(prompt || '').trim();
+  if (!message) return;
+  if (!hasLLMSettings()) {
+    window.requireLLMConfigured?.();
+    return;
+  }
+  const displayText = options.displayText || message;
+  const code = document.getElementById('code-input').value.trim();
+  const userTime = options.userTime || new Date().toISOString();
+  window.switchTab?.('chat');
+  hideWelcome();
+  if (!options.skipUserBubble) {
+    addMessage('user', displayText, false, formatChatTime(userTime));
+  }
+  // 渐进式追问按钮使用用户可见的问题，而不是内部拼接的 Prompt
+  window.__cmLastQuery = displayText;
+  await _runAssistantTurn({ message, displayText, code, userTime, onEnd: options.onEnd });
+}
+
+/**
  * 执行一轮 AI 回答（可被重试复用）。
- * @param {{message:string, code:string, userTime:string}} turn
+ * @param {{message:string, code:string, userTime:string, displayText?:string, onEnd?:(answer:string, wrap:HTMLElement)=>void}} turn
  */
 async function _runAssistantTurn(turn) {
   if (isStreaming) return;
-  const { message, code, userTime } = turn;
+  const { message, code, userTime, displayText, onEnd } = turn;
   isStreaming = true;
   const stopBtn = document.getElementById('stop-btn');
   document.getElementById('send-btn').disabled = true;
@@ -129,6 +151,7 @@ async function _runAssistantTurn(turn) {
         trackTopics(buffer);
         _renderSources(aiWrap, pendingSources);
         _markElapsed(aiWrap, performance.now() - startedAt);
+        onEnd?.(buffer, aiWrap);
       }
     }
 
@@ -137,7 +160,7 @@ async function _runAssistantTurn(turn) {
 
     chatHistory.push({ role: 'user', content: message });
     chatHistory.push({ role: 'assistant', content: buffer });
-    appendChatTurn(message, buffer, userTime, new Date().toISOString());
+    appendChatTurn(displayText || message, buffer, userTime, new Date().toISOString());
   } catch (e) {
     collapseStatus(statusBox);
     if (controller.signal.aborted) {
