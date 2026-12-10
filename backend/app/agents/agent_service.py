@@ -201,6 +201,7 @@ SYSTEM_PROMPT = """你是 CodeMentor，一个懂代码、知图谱、能引导�
 ## 格式要求
 - 支持 Markdown：代码用 ```python 包裹，列表用 -，重点用 **加粗**
 - 引用知识图谱节点时，用 [节点名](graph:节点ID) 格式（前端会自动高亮）
+- 引用教材片段时，在对应句末标注 [片段N]，N 必须与工具结果中的片段编号一致；不要编造未出现的来源编号
 - 引用文档时，用 > 片段... 引用块
 - **重要**：收到工具结果后，直接以导师身份对学生讲话。不要出现“我拿到了工具结果”“工具返回了...”“我查了一下”这类过程性叙述，把工具信息自然融入你的引导中即可
 
@@ -447,6 +448,7 @@ class AgentService:
         code_context: str = "",
         history: Optional[list[dict]] = None,
         profile: Optional[dict] = None,
+        mode: str = "direct",
     ) -> AsyncGenerator[str, None]:
         """
         完整的 Agent 对话流程：
@@ -479,6 +481,18 @@ class AgentService:
                 "\n\n## 当前学生本地学情（来自浏览器，仅本次回答使用，不持久化）\n"
                 + profile_text
                 + "\n请据此调整讲解深度和推荐顺序，但不要声称你读取了服务端学情。"
+            )
+        if (mode or "").lower() == "socratic":
+            system_content += (
+                "\n\n## 本轮模式：苏格拉底引导\n"
+                "- 不要直接给出最终答案或完整代码；先用 1 个简短问题引导学生思考，再给 1 条可执行的提示。\n"
+                "- 如果学生明确说“直接讲 / 不会 / 给答案”，再给完整解释；否则逐步增加提示。\n"
+                "- 回答尽量控制在 200 字以内，避免一次倾倒全部结论。"
+            )
+        else:
+            system_content += (
+                "\n\n## 本轮模式：直接讲解\n"
+                "- 学生选择了直接讲解；请给出完整、结构化的解释与示例。"
             )
 
         messages = [{"role": "system", "content": system_content}]

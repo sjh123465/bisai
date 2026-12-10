@@ -61,6 +61,15 @@ function toggleTheme() {
 applyTheme(_preferredTheme());
 window.toggleTheme = toggleTheme;
 
+// 苏格拉底引导开关：只存浏览器，请求时通过 mode 字段传给后端
+const _socraticToggle = document.getElementById('socratic-toggle');
+if (_socraticToggle) {
+  _socraticToggle.checked = localStorage.getItem('cm_socratic') === '1';
+  _socraticToggle.addEventListener('change', () => {
+    localStorage.setItem('cm_socratic', _socraticToggle.checked ? '1' : '0');
+  });
+}
+
   marked.setOptions({
     breaks: true,
     gfm: true,

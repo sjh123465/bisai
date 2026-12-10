@@ -20,6 +20,20 @@ GRAPH_NODE_WEIGHT = 0.3
 RERANK_THRESHOLD = 0.1
 # 对比类问句：拆成多实体分别检索，避免「A 和 B 的区别」只召回其中一个
 _COMPARE_RE = re.compile(r"\s*(?:和|与|跟|vs\.?|对比|比较|区别|差异|不同)\s*", re.IGNORECASE)
+_LEX_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]+")
+
+
+def _lexical_score(query: str, text: str) -> float:
+    """轻量词法相关度：中英文按字符二元组重叠，用于混合检索重排。"""
+    q_words = _LEX_RE.findall((query or "").lower())
+    t_words = _LEX_RE.findall((text or "").lower())
+    if not q_words or not t_words:
+        return 0.0
+    q_grams = {w[i:i + 2] for w in q_words for i in range(max(1, len(w) - 1))}
+    t_grams = {w[i:i + 2] for w in t_words for i in range(max(1, len(w) - 1))}
+    if not q_grams:
+        return 0.0
+    return len(q_grams & t_grams) / len(q_grams)
 
 
 class GraphRAGService:
@@ -57,8 +71,8 @@ class GraphRAGService:
                     graph_context.append(nb)
                     seen_ids.add(nb["id"])
 
-        # 2. 向量粗检索
-        vector_results = await self.vector.query(query, top_k=vector_top_k)
+        # 2. 向量粗检索（多取一倍候选，交给混合重排；词法信号可补回向量漏召）
+        vector_results = await self.vector.query(query, top_k=vector_top_k * 2)
 
         # 2.5 用向量片段的 chapter 元数据反哺图谱：
         # 自然语言长问句往往匹配不到节点名（如「最坏 O(n²)」），但向量片段带有 chapter，
@@ -125,26 +139,27 @@ class GraphRAGService:
             texts = [c["text"] for c in candidates]
             scores = await cosine_sim_remote(query, texts, config)
             if scores and len(scores) == len(candidates):
+                lex = [_lexical_score(query, c["text"]) for c in candidates]
+                combined = [0.8 * float(s) + 0.2 * lex_score for s, lex_score in zip(scores, lex, strict=False)]
                 reranked = sorted(
-                    zip(candidates, scores, strict=False), key=lambda x: -x[1]
+                    zip(candidates, combined, strict=False), key=lambda x: -x[1]
                 )
-                logger.info(f"🔁 Reranker(embedding-3): {len(candidates)} 候选已重排")
+                logger.info(f"🔁 Hybrid Reranker(embedding-3+lexical): {len(candidates)} 候选已重排")
                 return [c for c, _ in reranked]
 
-        # 规则重排：向量距离越近分越高（cosine 距离 = 1 - 相似度，所以越小越好）
-        # 加上图谱节点匹配权重
+        # 规则重排：向量相似度 0.65 + 词法相关度 0.35；图谱节点匹配再加权
         graph_ids = set(n["id"] for n in self._match_nodes(query, top_k=5))
         scored = []
         for c in candidates:
             dist = c.get("distance", 1.0)
-            base = 1.0 - dist  # 相似度
+            base = 0.65 * (1.0 - dist) + 0.35 * _lexical_score(query, c["text"])
             # 如果该文档关联图谱节点，加权重
             chapter = c.get("metadata", {}).get("chapter", "")
             if chapter in graph_ids:
                 base += GRAPH_NODE_WEIGHT
             scored.append((c, base))
         scored.sort(key=lambda x: -x[1])
-        logger.info(f"🔁 Reranker(规则): {len(candidates)} 候选已重排")
+        logger.info(f"🔁 Hybrid Reranker(规则+lexical): {len(candidates)} 候选已重排")
         return [c for c, _ in scored]
 
     def format_for_llm(self, retrieved: dict, max_chunks: int = 4) -> str:

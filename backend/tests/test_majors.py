@@ -148,7 +148,7 @@ def test_chat_stream_emits_sources_event(client, monkeypatch):
     from app.routers import chat as chat_module
 
     class _FakeAgent:
-        async def chat_stream(self, message, code, history, profile):
+        async def chat_stream(self, message, code, history, profile, mode="direct"):
             yield SOURCES_SENTINEL + '{"items":[{"name":"高等数学","source":"第3章","type":"major"}]}'
             yield "答案"
 

@@ -123,6 +123,15 @@ def _concept_name(cid: str) -> str:
     return cid
 
 
+def _find_graph_for(cid: str):
+    """跨专业查找知识点所属图谱；找不到返回 None。"""
+    for major in MAJORS.values():
+        graph = get_graph(major.id)
+        if graph.get_node(cid):
+            return graph
+    return None
+
+
 class ClassroomStore:
     def __init__(self):
         self.cfg = get_settings()
@@ -721,6 +730,44 @@ class ClassroomStore:
             ]
 
             total_possible = len(members) * len(assignments)
+            # 班级知识缺口：薄弱知识点 + 缺失的前置节点（含班级平均掌握度）
+            gap_map = []
+            for cid, agg in sorted(
+                concept_agg.items(),
+                key=lambda kv: (sum(kv[1]["scores"]) / len(kv[1]["scores"])) if kv[1]["scores"] else 1.0,
+            ):
+                if not agg["scores"]:
+                    continue
+                avg = sum(agg["scores"]) / len(agg["scores"])
+                if avg >= 0.6:
+                    continue
+                graph = _find_graph_for(cid)
+                if graph is None:
+                    continue
+                missing = []
+                for up in graph.get_upstream(cid)[:3]:
+                    pid = up.get("id")
+                    p_agg = concept_agg.get(pid)
+                    p_avg = (
+                        sum(p_agg["scores"]) / len(p_agg["scores"])
+                        if p_agg and p_agg.get("scores") else None
+                    )
+                    if p_avg is None or p_avg < 0.6:
+                        missing.append({
+                            "concept_id": pid,
+                            "concept_name": up.get("name", pid),
+                            "mastery": round(p_avg, 3) if p_avg is not None else None,
+                        })
+                gap_map.append({
+                    "concept_id": cid,
+                    "concept_name": name_of(cid),
+                    "major": graph.major_id,
+                    "mastery": round(avg, 3),
+                    "missing": missing,
+                })
+                if len(gap_map) >= 5:
+                    break
+
             return {
                 "class": {
                     "id": cls.id,
@@ -739,6 +786,7 @@ class ClassroomStore:
                 "heatmap": heatmap,
                 "wrong_ranking": wrong_ranking,
                 "students": students_out,
+                "gap_map": gap_map,
             }
 
     # ---------- 教师报告数据（可选 LLM 输入） ----------

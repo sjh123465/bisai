@@ -11,8 +11,11 @@
 """
 import argparse
 import asyncio
+import json
 import os
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -172,8 +175,14 @@ async def main() -> None:
     majors = list(CASES) if args.major == "all" else [args.major]
     total_hits = total_cases = 0
     mrr_sum = 0.0
+    per_major = {}
     for major_id in majors:
         hits, total, mrr = await eval_major(major_id)
+        per_major[major_id] = {
+            "recall": round(hits / float(total), 4) if total else 0.0,
+            "mrr": round(mrr, 3),
+            "total": total,
+        }
         total_hits += hits
         total_cases += total
         mrr_sum += mrr * total
@@ -182,7 +191,22 @@ async def main() -> None:
     overall_recall = total_hits / float(total_cases)
     print("Recall@%d: %.1f%% (%d/%d)" % (
         TOP_K, overall_recall * 100, total_hits, total_cases))
-    print("MRR: %.3f" % (mrr_sum / float(total_cases)))
+    overall_mrr = mrr_sum / float(total_cases)
+    print("MRR: %.3f" % overall_mrr)
+
+    summary = {
+        "recall_at_5": round(overall_recall, 4),
+        "mrr": round(overall_mrr, 3),
+        "total": total_cases,
+        "top_k": TOP_K,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "majors": per_major,
+    }
+    out = Path(__file__).resolve().parent.parent / "data" / "eval_summary.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("评测摘要已写入:", out)
+
     if args.fail_under and overall_recall < args.fail_under:
         print("❌ Recall@%d 低于阈值 %.0f%%，退出码 1" % (TOP_K, args.fail_under * 100))
         sys.exit(1)

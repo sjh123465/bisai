@@ -122,6 +122,8 @@ async function _runAssistantTurn(turn) {
         profile: getProfileSummary(),
         // 本次知识范围：所选多个专业 / 我的书架（书籍 ID 由服务端校验归属）
         ...knowledgeSourcePayload(),
+        // 教学交互模式：苏格拉底引导 / 直接讲解
+        mode: localStorage.getItem('cm_socratic') === '1' ? 'socratic' : 'direct',
       }),
     });
     if (!resp.ok) {
@@ -149,7 +151,7 @@ async function _runAssistantTurn(turn) {
         updateMessage(aiWrap, buffer, false);
         collapseStatus(statusBox);
         trackTopics(buffer);
-        _renderSources(aiWrap, pendingSources);
+        _renderSources(aiWrap, pendingSources, data.citation);
         _markElapsed(aiWrap, performance.now() - startedAt);
         onEnd?.(buffer, aiWrap);
       }
@@ -192,7 +194,7 @@ export function stopStreaming() {
 }
 
 /** 在回答下方渲染可折叠的参考来源（专业 / 书籍 + 教材章节）。 */
-function _renderSources(wrap, items) {
+function _renderSources(wrap, items, citation) {
   if (!Array.isArray(items) || items.length === 0) return;
   const host = wrap.querySelector('.flex-1') || wrap;
   if (host.querySelector('.msg-sources')) return;
@@ -201,7 +203,10 @@ function _renderSources(wrap, items) {
   details.className = 'msg-sources mt-2';
   const summary = document.createElement('summary');
   summary.className = 'text-[11px] text-slate-500 cursor-pointer';
-  summary.textContent = `参考来源（${items.length}）`;
+  const cited = citation
+    ? (Number(citation.markers) || 0) + (Number(citation.graph_links) || 0)
+    : 0;
+  summary.textContent = `参考来源（${items.length}）${cited ? ` · 引用 ${cited} 处` : ''}`;
   const list = document.createElement('div');
   list.className = 'mt-1 flex flex-wrap gap-1.5';
   for (const item of items) {
@@ -212,6 +217,12 @@ function _renderSources(wrap, items) {
     list.appendChild(chip);
   }
   details.append(summary, list);
+  if (citation && !citation.grounded) {
+    const note = document.createElement('div');
+    note.className = 'text-[11px] text-amber-400 mt-1';
+    note.textContent = '部分内容未标注来源，请结合教材核对。';
+    details.appendChild(note);
+  }
   host.appendChild(details);
 }
 

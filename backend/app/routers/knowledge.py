@@ -4,15 +4,18 @@
 """
 import hashlib
 import json
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from app.core.security import require_role
-from app.knowledge.majors import DEFAULT_MAJOR_ID, get_major, list_majors
+from app.knowledge.majors import DEFAULT_MAJOR_ID, MAJORS, get_major, list_majors
 from app.services.graph_service import KnowledgeGraph, get_graph
 
 router = APIRouter(prefix="/api/knowledge", tags=["知识图谱"])
+
+_EVAL_FILE = Path(__file__).resolve().parents[2] / "data" / "eval_summary.json"
 
 
 class MajorInfo(BaseModel):
@@ -53,6 +56,12 @@ class EdgeAdd(BaseModel):
     major: str = DEFAULT_MAJOR_ID
 
 
+class GapRequest(BaseModel):
+    concepts: List[str] = []
+    mastery: Dict[str, float] = {}
+    majors: Optional[List[str]] = None
+
+
 def _graph_for(major: Optional[str]) -> KnowledgeGraph:
     """按专业名/ID 取图谱；未知专业返回 404，缺省为计算机科学。"""
     if not major:
@@ -61,6 +70,20 @@ def _graph_for(major: Optional[str]) -> KnowledgeGraph:
     if found is None:
         raise HTTPException(status_code=404, detail=f"未知专业: {major}")
     return get_graph(found.id)
+
+
+def _find_node_any(concept_id: str, majors: Optional[list[str]] = None):
+    """跨专业查找知识点，返回 (图谱, 节点)；找不到返回 (None, None)。"""
+    ids = majors or [m.id for m in MAJORS.values()]
+    for raw in ids:
+        found = get_major(raw)
+        if found is None:
+            continue
+        graph = get_graph(found.id)
+        node = graph.get_node(concept_id)
+        if node:
+            return graph, node
+    return None, None
 
 
 @router.get("/majors", response_model=MajorsResponse)
@@ -107,6 +130,48 @@ async def get_node_detail(node_id: str, depth: int = 2, major: Optional[str] = N
         "downstream": downstream,
         "neighbors": neighbors,
     }
+
+
+@router.post("/gaps")
+async def knowledge_gaps(req: GapRequest):
+    """知识缺口诊断：返回薄弱知识点的前置掌握情况（缺失前置优先）。"""
+    gaps = []
+    for cid in req.concepts[:8]:
+        graph, node = _find_node_any(cid, req.majors)
+        if node is None:
+            continue
+        prereqs = []
+        for up in graph.get_upstream(cid)[:3]:
+            pid = up.get("id")
+            mastery = req.mastery.get(pid)
+            missing = mastery is None or float(mastery) < 0.6
+            prereqs.append({
+                "concept_id": pid,
+                "concept_name": up.get("name", pid),
+                "mastery": mastery,
+                "missing": missing,
+            })
+        prereqs.sort(key=lambda x: not x["missing"])
+        gaps.append({
+            "concept_id": cid,
+            "concept_name": node.get("name", cid),
+            "major": graph.major_id,
+            "mastery": req.mastery.get(cid),
+            "prerequisites": prereqs,
+        })
+    return {"gaps": gaps}
+
+
+@router.get("/eval/summary")
+async def eval_summary():
+    """返回最近一次检索评测摘要；未运行过评测时 available=false。"""
+    if not _EVAL_FILE.exists():
+        return {"available": False}
+    try:
+        data = json.loads(_EVAL_FILE.read_text(encoding="utf-8"))
+        return {"available": True, **data}
+    except (OSError, json.JSONDecodeError):
+        return {"available": False}
 
 
 @router.get("/graph", response_model=GraphPayload)

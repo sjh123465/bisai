@@ -307,6 +307,10 @@
           <button onclick="sendQuick('帮我对比两个容易混淆的概念。')" class="quick-chip">易混概念</button>
           <button onclick="sendQuick('教我如何从基础到进阶学习当前专业。')" class="quick-chip">学习路径</button>
           <button onclick="sendQuick('出一道当前知识范围的题，并给出提示。')" class="quick-chip">出题练习</button>
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer ml-auto" title="导师先提问引导，再逐步给提示">
+            <input id="socratic-toggle" type="checkbox" style="accent-color:#A8442E">
+            <span>苏格拉底引导</span>
+          </label>
           <button onclick="clearChatUI()" class="tool-link ml-auto">
             <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-trash"></use></svg>清空对话
           </button>
@@ -511,6 +515,25 @@
         <div id="wrong-ranking" class="space-y-1">
           <p class="text-xs text-slate-500">暂无错题数据</p>
         </div>
+      </div>
+
+      <div id="student-gap-box" class="section-block">
+        <div class="chart-title">知识缺口诊断 · 缺失前置</div>
+        <div id="student-gap-list" class="space-y-2">
+          <p class="text-xs text-slate-500">答题后自动诊断缺失的前置知识</p>
+        </div>
+      </div>
+
+      <div id="teacher-gap-box" class="teacher-only hidden section-block">
+        <div class="chart-title">班级知识缺口地图 · 缺失前置</div>
+        <div id="teacher-gap-map" class="space-y-2">
+          <p class="text-xs text-slate-500">提交作业后自动生成</p>
+        </div>
+      </div>
+
+      <div id="eval-summary-box" class="teacher-only hidden section-block">
+        <div class="chart-title">检索评测 · 最近一次运行</div>
+        <div id="eval-summary" class="text-xs text-slate-400">加载中...</div>
       </div>
 
       <div class="section-block">
@@ -857,6 +880,7 @@
         <svg class="cm-icon cm-icon-lg" aria-hidden="true"><use href="#i-x"></use></svg>
       </button>
     </div>
+    <div id="assign-focus-hint" class="hidden mb-3 text-[11px] text-amber-300"></div>
     <label class="form-label">作业标题</label>
     <input id="assign-title" placeholder="例如：图论小测" class="w-full mb-3 form-input">
     <label class="form-label">出题范围（默认跟随知识库）</label>

@@ -240,6 +240,26 @@ function openCreateAssignment() {
 
 function closeCreateAssignment() {
   document.getElementById('assignment-create-modal')?.classList.add('hidden');
+  window.__assignFocus = null;
+  document.getElementById('assign-focus-hint')?.classList.add('hidden');
+}
+
+/** 从教师知识缺口地图发起定向作业：预选专业并围绕缺失知识点出题。 */
+function openGapAssignment(conceptId, major, conceptName) {
+  window.__assignFocus = { conceptId, major, name: conceptName };
+  openCreateAssignment();
+  const hint = document.getElementById('assign-focus-hint');
+  if (hint) {
+    hint.textContent = `定向补练：${conceptName} · 将围绕该知识点生成作业`;
+    hint.classList.remove('hidden');
+  }
+  document.querySelectorAll('#assign-majors input[type=checkbox]').forEach(el => {
+    el.checked = el.value === major;
+  });
+  const title = document.getElementById('assign-title');
+  if (title) title.value = `${conceptName} · 知识缺口补练`;
+  const count = document.getElementById('assign-count');
+  if (count) count.value = '3';
 }
 
 async function createAssignmentUI() {
@@ -248,7 +268,10 @@ async function createAssignmentUI() {
   const count = Number(document.getElementById('assign-count')?.value || 5);
   const difficulty = document.getElementById('assign-difficulty')?.value || 'medium';
   const dueRaw = document.getElementById('assign-due')?.value || '';
-  const majors = Array.from(document.querySelectorAll('#assign-majors input[type=checkbox]:checked')).map(el => el.value);
+  const focus = window.__assignFocus || null;
+  const majors = focus
+    ? [focus.major]
+    : Array.from(document.querySelectorAll('#assign-majors input[type=checkbox]:checked')).map(el => el.value);
   if (!title) { _msg('assignment-create-msg', '请输入作业标题'); return; }
   if (!classIds.length) { _msg('assignment-create-msg', '请至少选择一个班级'); return; }
   if (!majors.length) { _msg('assignment-create-msg', '请至少选择一个出题专业'); return; }
@@ -272,6 +295,7 @@ async function createAssignmentUI() {
         title,
         class_ids: classIds,
         majors,
+        concepts: focus ? [focus.conceptId] : undefined,
         count,
         difficulty,
         due_at: dueAt,
@@ -648,6 +672,7 @@ export {
   closeCreateClass,
   createClassUI,
   openCreateAssignment,
+  openGapAssignment,
   closeCreateAssignment,
   createAssignmentUI,
   loadTeacherAssignments,
@@ -668,6 +693,7 @@ Object.assign(window, {
   closeCreateClass,
   createClassUI,
   openCreateAssignment,
+  openGapAssignment,
   closeCreateAssignment,
   createAssignmentUI,
   loadTeacherAssignments,

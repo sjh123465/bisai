@@ -514,10 +514,13 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       const info = data.node || {};
-      const upNames = (data.upstream || []).map(x => x.name || x.id);
-      const downNames = (data.downstream || []).map(x => x.name || x.id);
-      const up = upNames.map(x => escapeHtml(x));
-      const down = downNames.map(x => escapeHtml(x));
+      const upNodes = data.upstream || [];
+      const downNodes = data.downstream || [];
+      const upNames = upNodes.map(x => x.name || x.id);
+      const downNames = downNodes.map(x => x.name || x.id);
+      const link = (x) => `<button class="tool-link" onclick="focusGraphNode(${jsStr(x.id)})">${escapeHtml(x.name || x.id)}</button>`;
+      const up = upNodes.map(link);
+      const down = downNodes.map(link);
       const name = info.name || node.name;
       const category = categoryLabels[info.category] || info.category || '';
       const desc = String(info.description || '').trim();
@@ -540,6 +543,8 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
         ${down.length ? `<p class="footnote">后继：${down.join('、')}</p>` : ''}
         <div class="graph-actions">
           <button class="btn btn-ghost btn-sm" onclick="sendQuick(${jsStr(ask)})">结合图谱提问</button>
+          <button class="btn btn-primary btn-sm"
+            onclick="quickExam(${jsStr(node.id)},${jsStr(graphMajor === 'cs' ? '编程题' : '任意题型')})">练一题</button>
         </div>`;
     } catch (e) {
       box.innerHTML = `<p class="footnote">详情加载失败：${escapeHtml(e.message)}</p>`;
@@ -789,6 +794,10 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
           node.setAttribute('stroke', 'rgba(251,248,241,0.95)');
           node.setAttribute('stroke-width', 1.2);
         }, 3000);
+        const item = graphData && graphData.nodes
+          ? graphData.nodes.find(n => n.id === nodeId)
+          : null;
+        if (item) setTimeout(() => showGraphDetail(item), 500);
       } else if (!retried) {
         // 数据可能尚未加载完；只重试一次，节点不在当前知识范围时不再递归
         loadGraph().then(() => setTimeout(() => focusGraphNode(nodeId, true), 800));

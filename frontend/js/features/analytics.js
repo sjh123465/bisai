@@ -2,7 +2,7 @@
  * @file 学情仪表盘（教师班级视图 / 学生个人视图 / 雷达图 / 热力图 / AI 报告）
  * @module features/analytics
  */
-import { mdSafe, escapeHtml } from '../core/render.js';
+import { mdSafe, escapeHtml, jsStr } from '../core/render.js';
 import { ensureEcharts } from '../core/vendor.js';
 import { getKnowledgeScope } from '../core/knowledgeScope.js';
 import {
@@ -83,6 +83,65 @@ import {
     if (studentTitle) studentTitle.textContent = '我的本地学习提示';
 
     renderStudentList([], true);
+    document.getElementById('student-gap-box')?.classList.remove('hidden');
+    renderStudentGaps();
+  }
+
+  let _gapToken = 0;
+
+  /** 学生知识缺口诊断：薄弱点的缺失前置 + 一键补练 / 图谱定位。 */
+  async function renderStudentGaps() {
+    const box = document.getElementById('student-gap-list');
+    if (!box) return;
+    const weak = getWeakPoints(0.6, 3);
+    if (!weak.length) {
+      box.innerHTML = '<p class="text-xs text-slate-500">暂无薄弱知识点，先练几题生成诊断</p>';
+      return;
+    }
+    const token = ++_gapToken;
+    const mastery = loadProfile().mastery || {};
+    try {
+      const resp = await fetch('/api/knowledge/gaps', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          concepts: weak.map(item => item.concept_id),
+          mastery,
+          majors: getKnowledgeScope().majors,
+        }),
+      });
+      const data = await resp.json();
+      if (token !== _gapToken) return;
+      const gaps = Array.isArray(data.gaps) ? data.gaps : [];
+      if (!gaps.length) {
+        box.innerHTML = '<p class="text-xs text-slate-500">当前知识点未找到图谱关系</p>';
+        return;
+      }
+      box.innerHTML = gaps.map(g => {
+        const prereqs = Array.isArray(g.prerequisites) ? g.prerequisites : [];
+        const missing = prereqs.filter(p => p.missing);
+        const shown = missing.length ? missing : prereqs.slice(0, 3);
+        const label = missing.length ? '缺失前置' : '前置已掌握';
+        const chips = shown.map(p => `
+          <button class="tag cursor-pointer" title="在图谱中查看"
+            onclick="focusGraphNode(${jsStr(p.concept_id)})">${escapeHtml(p.concept_name)}</button>
+        `).join('');
+        const practice = missing[0] || { concept_id: g.concept_id };
+        return `
+          <div class="row-item" style="flex-direction:column;align-items:flex-start;gap:5px">
+            <div class="flex items-center gap-2 w-full">
+              <span class="text-sm text-slate-200">${escapeHtml(g.concept_name)}</span>
+              ${g.mastery != null ? `<span class="tag tag-warning">${Math.round(g.mastery * 100)}%</span>` : ''}
+              <button class="tool-link ml-auto"
+                onclick="quickExam(${jsStr(practice.concept_id)},'任意题型')">去补练</button>
+            </div>
+            <div class="text-[11px] text-slate-500">${label}</div>
+            <div class="flex flex-wrap gap-1.5">${chips || '<span class="text-[11px] text-slate-600">暂无</span>'}</div>
+          </div>`;
+      }).join('');
+    } catch (e) {
+      box.innerHTML = '<p class="text-xs text-rose-400">诊断加载失败</p>';
+    }
   }
 
   /** 答题后刷新学生个人雷达/热力图/错题（仅在学情 Tab 可见时执行，避免隐藏容器反复计算）。 */
@@ -126,6 +185,8 @@ import {
       renderHeatmap({});
       renderWrongRanking([]);
       renderStudentList([]);
+      renderTeacherGapMap([]);
+      document.getElementById('student-gap-box')?.classList.add('hidden');
       window.__teacherDashboard = null;
       return;
     }
@@ -138,10 +199,62 @@ import {
     renderHeatmap(heatmap);
     renderWrongRanking(data.wrong_ranking || []);
     renderStudentList(data.students || []);
+    renderTeacherGapMap(data.gap_map || []);
+    document.getElementById('student-gap-box')?.classList.add('hidden');
+    loadEvalSummary();
     window.__teacherDashboard = data;
     window.__teacherClassId = data.class?.id || window.__teacherClassId;
     window.refreshDashboard?.();
     window.loadSideWeak?.();
+  }
+
+  /** 教师班级知识缺口地图：薄弱概念 + 缺失前置 + 定向布置入口。 */
+  function renderTeacherGapMap(gaps) {
+    const box = document.getElementById('teacher-gap-map');
+    if (!box) return;
+    if (!Array.isArray(gaps) || gaps.length === 0) {
+      box.innerHTML = '<p class="text-xs text-slate-500">暂无明显前置缺口</p>';
+      return;
+    }
+    box.innerHTML = gaps.map(g => {
+      const missing = (g.missing || []).slice(0, 3);
+      const names = missing.length
+        ? missing.map(x => escapeHtml(x.concept_name)).join('、')
+        : '暂无缺失，建议直接巩固当前知识点';
+      return `
+        <div class="row-item" style="flex-direction:column;align-items:flex-start;gap:4px">
+          <div class="flex items-center gap-2 w-full">
+            <span class="text-sm text-slate-200">${escapeHtml(g.concept_name)}</span>
+            <span class="tag tag-warning">${Math.round((Number(g.mastery) || 0) * 100)}%</span>
+            <button class="tool-link ml-auto"
+              onclick="openGapAssignment(${jsStr(g.concept_id)},${jsStr(g.major || 'cs')},${jsStr(g.concept_name)})">定向布置</button>
+          </div>
+          <div class="text-[11px] text-slate-500">缺失前置：${names}</div>
+        </div>`;
+    }).join('');
+  }
+
+  let _evalLoaded = false;
+
+  /** 检索评测摘要：由 scripts/eval_retrieval.py 写入，教师端展示。 */
+  async function loadEvalSummary() {
+    const box = document.getElementById('eval-summary');
+    if (!box || _evalLoaded) return;
+    _evalLoaded = true;
+    try {
+      const resp = await fetch('/api/knowledge/eval/summary');
+      const data = await resp.json();
+      if (!data.available) {
+        box.innerHTML = '尚未运行评测；执行 <code>python scripts/eval_retrieval.py</code> 生成摘要。';
+        return;
+      }
+      const when = data.updated_at ? new Date(data.updated_at).toLocaleString('zh-CN') : '—';
+      box.innerHTML = `Recall@5 <b class="text-emerald-300">${(Number(data.recall_at_5) * 100).toFixed(1)}%</b>`
+        + ` · MRR <b class="text-slate-200">${data.mrr ?? '—'}</b>`
+        + ` · 用例 ${data.total ?? '—'} · ${when}`;
+    } catch (e) {
+      box.textContent = '评测摘要加载失败';
+    }
   }
 
   function renderStudentList(students, personal = false) {

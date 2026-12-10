@@ -1,5 +1,6 @@
 """对话路由 — 核心 SSE 流式接口"""
 import json
+import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -46,6 +47,24 @@ class ChatRequest(BaseModel):
     # 兼容旧客户端的知识源 ID（builtin / books / major:<id>）
     knowledge_sources: Optional[List[str]] = Field(None, description="可选：本次使用的知识源")
     book_ids: Optional[List[str]] = Field(None, description="可选：本次使用的书籍 ID")
+    # 教学交互模式：direct=直接讲解（默认），socratic=苏格拉底引导
+    mode: Optional[str] = Field("direct", description="direct / socratic")
+
+
+_CITATION_RE = re.compile(r"\[(?:片段|来源)\s*(\d+)\]")
+_GRAPH_LINK_RE = re.compile(r"\(graph:[^)]+\)")
+
+
+def _citation_meta(text: str, source_items: list[dict]) -> dict:
+    """确定性引用校验：统计教材片段标注与图谱链接，不做额外的 LLM 调用。"""
+    markers = sorted({int(n) for n in _CITATION_RE.findall(text)})
+    graph_links = len(_GRAPH_LINK_RE.findall(text))
+    return {
+        "sources": len(source_items),
+        "markers": len(markers),
+        "graph_links": graph_links,
+        "grounded": bool(markers or graph_links),
+    }
 
 
 def _sse(data: dict) -> str:
@@ -77,7 +96,8 @@ async def chat_stream(
 
         # Agent 流式输出（内部自动调度工具）；空闲时输出心跳，客户端断开即停止
         full_text = ""
-        source = agent.chat_stream(req.message, req.code or "", history, req.profile)
+        source_items: list[dict] = []
+        source = agent.chat_stream(req.message, req.code or "", history, req.profile, mode=req.mode or "direct")
         async for chunk in stream_with_heartbeat(
             source,
             interval=HEARTBEAT_SECONDS,
@@ -92,7 +112,8 @@ async def chat_stream(
                     evt = json.loads(chunk[len(SOURCES_SENTINEL):])
                 except json.JSONDecodeError:
                     continue
-                yield _sse({"type": "sources", "items": evt.get("items", [])})
+                source_items = evt.get("items", [])
+                yield _sse({"type": "sources", "items": source_items})
                 continue
             # 旁路思考状态：拦截哨兵，单独以 status 事件下发，不计入正文
             if chunk.startswith(STATUS_SENTINEL):
@@ -105,7 +126,11 @@ async def chat_stream(
             full_text += chunk
             yield _sse({"type": "chunk", "content": chunk})
 
-        yield _sse({"type": "end", "full_length": len(full_text)})
+        yield _sse({
+            "type": "end",
+            "full_length": len(full_text),
+            "citation": _citation_meta(full_text, source_items),
+        })
 
     return StreamingResponse(
         event_generator(),

@@ -756,6 +756,7 @@ import {
         <div class="result-actions">
           <button onclick="generateQuestion()" class="btn btn-primary btn-sm">再来一道</button>
           <button onclick="askAiDetailed()" class="btn btn-ghost btn-sm">问 AI 详解</button>
+          ${!isCorrect && q.concept_id ? `<button onclick="focusGraphNode(${jsStr(q.concept_id)})" class="btn btn-ghost btn-sm">查看知识缺口</button>` : ''}
         </div>
       </div>`;
     // 解析由 LLM 生成的解析，必须经 DOMPurify 后再插入 DOM
@@ -788,6 +789,7 @@ import {
         <div class="result-actions">
           <button onclick="generateQuestion()" class="btn btn-primary btn-sm">再来一道</button>
           <button onclick="askAiDetailed()" class="btn btn-ghost btn-sm">问 AI 改进</button>
+          ${!isPass && question.concept_id ? `<button onclick="focusGraphNode(${jsStr(question.concept_id)})" class="btn btn-ghost btn-sm">查看知识缺口</button>` : ''}
         </div>
       </div>`;
   }
