@@ -1054,7 +1054,7 @@ textarea[id^="code_"]::placeholder { color: var(--code-muted) !important; }
 
 /* 练一练工具栏：筛选与操作分组，宽屏两端对齐，窄屏自动换行 */
 .practice-toolbar { gap: 10px; }
-.practice-toolbar #exam-concept { flex: 1 1 240px; min-width: 200px; max-width: 360px; }
+.practice-toolbar #exam-concept { flex: 0 1 220px; min-width: 160px; max-width: 220px; }
 .practice-toolbar #exam-type { flex: 0 0 128px; }
 .practice-toolbar #exam-difficulty { flex: 0 0 96px; }
 .practice-toolbar select { min-height: 36px; }
