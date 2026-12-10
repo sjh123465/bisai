@@ -1052,6 +1052,21 @@ textarea[id^="code_"]::placeholder { color: var(--code-muted) !important; }
 .field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .field-label { display: block; margin-bottom: 5px; font-size: 11px; color: var(--ink-tertiary); }
 
+/* 练一练工具栏：筛选与操作分组，宽屏两端对齐，窄屏自动换行 */
+.practice-toolbar { gap: 10px; }
+.practice-toolbar #exam-concept { flex: 1 1 240px; min-width: 200px; max-width: 360px; }
+.practice-toolbar #exam-type { flex: 0 0 128px; }
+.practice-toolbar #exam-difficulty { flex: 0 0 96px; }
+.practice-toolbar select { min-height: 36px; }
+.practice-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.practice-actions .btn { min-height: 36px; }
+.practice-actions .btn-sm { padding-top: 8px; padding-bottom: 8px; }
+@media (max-width: 760px) {
+  .practice-toolbar #exam-concept { flex-basis: 100%; max-width: none; }
+  .practice-actions { width: 100%; margin-left: 0; }
+  .practice-actions .btn { flex: 1 1 0; }
+}
+
 .hint-box {
   padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--warning) 25%, transparent);

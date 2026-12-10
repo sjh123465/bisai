@@ -353,28 +353,30 @@
         <div class="eyebrow">Practice</div>
         <h2 class="panel-title">AI 个性化练习</h2>
         <p class="panel-sub">题目范围跟随右上角「知识库」勾选的专业；出题与判题走冻结的判题方案。</p>
-        <div class="field-row mt-4">
-          <select id="exam-concept" class="text-sm"></select>
-          <select id="exam-type" class="text-sm">
+        <div class="field-row practice-toolbar mt-4">
+          <select id="exam-concept" class="text-sm" aria-label="知识点" title="知识点"></select>
+          <select id="exam-type" class="text-sm" aria-label="题型" title="题型">
             <option value="any">任意题型</option>
             <option value="choice">选择题</option>
             <option value="judge">判断题</option>
             <option value="code">编程题</option>
           </select>
-          <select id="exam-difficulty" class="text-sm" title="难度">
+          <select id="exam-difficulty" class="text-sm" title="难度" aria-label="难度">
             <option value="easy">简单</option>
             <option value="medium" selected>中等</option>
             <option value="hard">困难</option>
           </select>
-          <button id="btn-gen-question" onclick="generateQuestion(this)" class="btn btn-primary">
-            <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-spark"></use></svg>生成题目
-          </button>
-          <button id="btn-gen-paper" onclick="generatePaper(this)" class="btn btn-ghost btn-sm">
-            <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-file"></use></svg>生成试卷
-          </button>
-          <button onclick="loadRetryQuestions()" class="btn btn-ghost btn-sm">
-            <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-book"></use></svg>错题重做
-          </button>
+          <div class="practice-actions">
+            <button id="btn-gen-question" onclick="generateQuestion(this)" class="btn btn-primary">
+              <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-spark"></use></svg>生成题目
+            </button>
+            <button id="btn-gen-paper" onclick="generatePaper(this)" class="btn btn-ghost btn-sm">
+              <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-file"></use></svg>生成试卷
+            </button>
+            <button onclick="loadRetryQuestions()" class="btn btn-ghost btn-sm">
+              <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-book"></use></svg>错题重做
+            </button>
+          </div>
         </div>
       </div>
 
