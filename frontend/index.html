@@ -851,7 +851,7 @@
     <div class="modal-head">
       <div>
         <h2 class="modal-title">布置统一作业</h2>
-        <p class="modal-sub">使用你的 Key 生成一次题目快照；之后判分不需要服务端 Key。</p>
+        <p class="modal-sub">按右上角「知识库」范围生成一次题目快照；之后判分不需要服务端 Key。</p>
       </div>
       <button onclick="closeCreateAssignment()" class="modal-close" aria-label="关闭">
         <svg class="cm-icon cm-icon-lg" aria-hidden="true"><use href="#i-x"></use></svg>
@@ -859,6 +859,8 @@
     </div>
     <label class="form-label">作业标题</label>
     <input id="assign-title" placeholder="例如：图论小测" class="w-full mb-3 form-input">
+    <label class="form-label">出题范围（默认跟随知识库）</label>
+    <div id="assign-majors" class="grid grid-cols-2 gap-2 mb-3"></div>
     <label class="form-label">发布到班级（可多选）</label>
     <div id="assign-classes" class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3"></div>
     <div class="grid grid-cols-2 gap-3 mb-3">

@@ -8,6 +8,14 @@
  */
 import { escapeHtml, jsStr, mdSafe } from '../core/render.js';
 import { mergeAssignmentResults } from '../core/localStore.js';
+import { getKnowledgeScope } from '../core/knowledgeScope.js';
+
+const MAJOR_OPTIONS = [
+  { id: 'cs', name: '计算机科学' },
+  { id: 'math', name: '高等数学' },
+  { id: 'physics', name: '大学物理' },
+  { id: 'econ', name: '经济学' },
+];
 
 let _teacherClasses = [];
 let _teacherClassId = null;
@@ -207,6 +215,16 @@ function openCreateAssignment() {
   if (count) count.value = '5';
   const diff = document.getElementById('assign-difficulty');
   if (diff) diff.value = 'medium';
+  const scopeEl = document.getElementById('assign-majors');
+  if (scopeEl) {
+    const selected = getKnowledgeScope().majors;
+    scopeEl.innerHTML = MAJOR_OPTIONS.map(m => `
+      <label class="row-item cursor-pointer" style="font-size:12px">
+        <input type="checkbox" value="${m.id}" ${selected.includes(m.id) ? 'checked' : ''}>
+        <span class="text-slate-200">${m.name}</span>
+      </label>
+    `).join('');
+  }
   const boxes = document.getElementById('assign-classes');
   if (boxes) {
     boxes.innerHTML = _teacherClasses.map(c => `
@@ -230,8 +248,10 @@ async function createAssignmentUI() {
   const count = Number(document.getElementById('assign-count')?.value || 5);
   const difficulty = document.getElementById('assign-difficulty')?.value || 'medium';
   const dueRaw = document.getElementById('assign-due')?.value || '';
+  const majors = Array.from(document.querySelectorAll('#assign-majors input[type=checkbox]:checked')).map(el => el.value);
   if (!title) { _msg('assignment-create-msg', '请输入作业标题'); return; }
   if (!classIds.length) { _msg('assignment-create-msg', '请至少选择一个班级'); return; }
+  if (!majors.length) { _msg('assignment-create-msg', '请至少选择一个出题专业'); return; }
   if (!window.requireLLMConfigured?.()) return;
 
   let dueAt = null;
@@ -251,6 +271,7 @@ async function createAssignmentUI() {
       body: JSON.stringify({
         title,
         class_ids: classIds,
+        majors,
         count,
         difficulty,
         due_at: dueAt,

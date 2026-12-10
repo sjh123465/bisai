@@ -128,3 +128,30 @@ def test_paper_uses_aligned_major_ids(exam_with_fake_llm, monkeypatch):
     )
     assert out["generated"] == 1
     assert "高等数学" in captured[0]["messages"][1]["content"]
+
+
+class _MultiMathGraphStub(_MathGraphStub):
+    """包含多个数学节点的图谱桩，用于按题数抽取的测试。"""
+
+    def all_nodes(self):
+        return [
+            {"id": f"math_node_{i}", "name": f"数学节点{i}", "category": "concept"}
+            for i in range(4)
+        ]
+
+
+def test_math_paper_default_types_skip_code(monkeypatch):
+    """未指定题型时，数学作业不应默认生成编程题。"""
+    exam = object.__new__(ExamService)
+    seen = []
+
+    async def fake_question(concept, qtype="any", difficulty="medium", **kwargs):
+        seen.append(qtype)
+        return {"question": "q", "type": qtype, "concept_id": concept}
+
+    monkeypatch.setattr(exam, "generate_question", fake_question)
+    monkeypatch.setattr("app.services.exam_service.get_graph", lambda _major: _MultiMathGraphStub())
+
+    out = asyncio.run(exam.generate_paper(majors=["math"], count=4))
+    assert out["generated"] == 4
+    assert "code" not in seen

@@ -234,17 +234,23 @@ class ExamService:
             concepts = [n["id"] for n, _ in picked]
             major_ids = [mid for _, mid in picked]
 
-        # 尊重调用方传入的题型列表：不足时循环补齐，而不是整段丢弃
-        if not qtypes:
-            default_types = ["choice", "choice", "judge", "code", "code", "choice", "judge", "code"]
-            qtypes = (default_types * ((count // len(default_types)) + 1))[:count]
-        elif len(qtypes) < count:
-            if not qtypes:
-                qtypes = ["any"]
-            qtypes = (qtypes * ((count // len(qtypes)) + 1))[:count]
-
         def major_at(i: int) -> str:
             return major_ids[i] if i < len(major_ids) else DEFAULT_MAJOR_ID
+
+        # 尊重调用方传入的题型列表：不足时循环补齐，而不是整段丢弃。
+        # 未指定题型时，计算机专业保留编程题；其他专业只用选择题/判断题，避免给数学等出编程题。
+        if not qtypes:
+            effective = major_ids or [DEFAULT_MAJOR_ID]
+            if all(mid == "cs" for mid in effective):
+                default_types = ["choice", "choice", "judge", "code", "code", "choice", "judge", "code"]
+                qtypes = (default_types * ((count // len(default_types)) + 1))[:count]
+            else:
+                qtypes = [
+                    "code" if major_at(i) == "cs" else ("judge" if i % 3 == 2 else "choice")
+                    for i in range(count)
+                ]
+        elif len(qtypes) < count:
+            qtypes = (qtypes * ((count // len(qtypes)) + 1))[:count]
 
         sem = asyncio.Semaphore(3)
 

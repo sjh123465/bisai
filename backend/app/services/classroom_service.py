@@ -22,6 +22,7 @@ from app.core.config import get_settings
 from app.core.logger import get_logger
 from app.plugins.base import GradingContext, Question
 from app.plugins.registry import get_grader
+from app.knowledge.majors import MAJORS
 from app.services.graph_service import get_graph
 from app.services.grading_service import get_grade
 
@@ -111,6 +112,15 @@ def _is_late(due_at: Optional[str]) -> bool:
 
 def _make_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+def _concept_name(cid: str) -> str:
+    """跨专业查找知识点名称，兼容数学/物理/经济作业。"""
+    for major in MAJORS.values():
+        node = get_graph(major.id).get_node(cid)
+        if node:
+            return node.get("name") or cid
+    return cid
 
 
 class ClassroomStore:
@@ -595,11 +605,9 @@ class ClassroomStore:
                 a for a in self._data.assignments.values()
                 if class_id in a.class_ids and a.teacher_id == teacher_id
             ]
-            graph = get_graph()
 
             def name_of(cid: str) -> str:
-                node = graph.get_node(cid) or {}
-                return node.get("name") or cid
+                return _concept_name(cid)
 
             concept_agg: dict[str, dict] = {}
             wrong_agg: dict[str, dict] = {}

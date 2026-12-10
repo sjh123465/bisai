@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app.core.llm_config import LLMConfig, require_llm_config
 from app.core.logger import get_logger
 from app.core.security import get_current_user, require_role
+from app.knowledge.majors import normalize_major_id
 from app.services.classroom_service import ClassroomError, get_classroom
 from app.services.exam_service import get_exam
 from app.services.llm_service import LLMService
@@ -32,6 +33,7 @@ class AssignmentGenerateRequest(BaseModel):
     title: str
     class_ids: list[str]
     concepts: Optional[list[str]] = None
+    majors: Optional[list[str]] = None
     count: int = Field(5, ge=1, le=20)
     qtypes: Optional[list[str]] = None
     difficulty: str = "medium"
@@ -113,9 +115,19 @@ async def create_assignment(
     if difficulty not in ("easy", "medium", "hard"):
         raise HTTPException(status_code=400, detail="难度仅支持 easy/medium/hard")
 
+    major_ids: list[str] = []
+    for raw in req.majors or []:
+        mid = normalize_major_id(raw)
+        if not mid:
+            raise HTTPException(status_code=400, detail=f"未知专业: {raw}")
+        if mid not in major_ids:
+            major_ids.append(mid)
+
     try:
         exam = get_exam(config)
-        generated = await exam.generate_paper(req.concepts, req.count, req.qtypes, difficulty)
+        generated = await exam.generate_paper(
+            req.concepts, req.count, req.qtypes, difficulty, majors=major_ids or None
+        )
     except Exception as e:
         logger.error(f"作业生成失败: {e}")
         raise HTTPException(status_code=400, detail=f"作业生成失败: {e}") from e
