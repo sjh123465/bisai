@@ -4,6 +4,7 @@
  */
 import { API } from '../core/env.js';
 import { escapeHtml, jsStr } from '../core/render.js';
+import { getKnowledgeScope } from '../core/knowledgeScope.js';
 import { getMastery, getWrongCounts } from '../core/localStore.js';
 import { getCache, setCache } from '../core/idb.js';
 import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/localAi.js';
@@ -37,11 +38,11 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     graphWrong = getWrongCounts();
   }
 
-  /** 填充专业下拉框；接口失败时使用本地兜底列表。 */
+  /** 填充专业下拉框：只显示「知识库」中勾选的专业；接口失败时使用本地兜底列表。 */
   async function ensureMajorSelect() {
     const sel = document.getElementById('graph-major');
-    if (!sel) return;
-    if (!sel.options.length) {
+    if (!sel) return [];
+    if (!graphMajors.length) {
       try {
         const resp = await fetch(API + '/knowledge/majors');
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -51,11 +52,29 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       } catch (_) {
         graphMajors = FALLBACK_MAJORS;
       }
-      sel.innerHTML = graphMajors
-        .map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`)
-        .join('');
+    }
+    // 只允许选择当前知识范围中的专业，不再把全部图谱都列出来
+    const allowedIds = getKnowledgeScope().majors;
+    let allowed = graphMajors.filter(m => allowedIds.includes(m.id));
+    if (!allowed.length && allowedIds.length) {
+      allowed = allowedIds.map(id => ({ id, name: id }));
+    }
+    if (!allowed.length) {
+      sel.innerHTML = '<option value="">请先在「知识库」勾选专业</option>';
+      sel.disabled = true;
+      return [];
+    }
+    sel.innerHTML = allowed
+      .map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`)
+      .join('');
+    sel.disabled = allowed.length <= 1;
+    // 当前专业不在范围内时自动切到第一个可选专业
+    if (!allowedIds.includes(graphMajor)) {
+      graphMajor = allowed[0].id;
+      localStorage.setItem('cm_graph_major', graphMajor);
     }
     sel.value = graphMajor;
+    return allowed;
   }
 
   function majorName(id = graphMajor) {
@@ -67,7 +86,19 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
   async function loadGraph() {
     const statsEl = document.getElementById('graph-stats');
     const loader = document.getElementById('graph-loader');
-    await ensureMajorSelect();
+    const allowed = await ensureMajorSelect();
+    if (!allowed.length) {
+      // 纯书架模式：没有勾选任何专业，不展示任何专业图谱
+      graphData = null;
+      graphNodeEls = {};
+      graphEdgeEls = [];
+      const svg = document.getElementById('graph-svg');
+      if (svg) svg.innerHTML = '';
+      hideGraphDetail();
+      statsEl.textContent = '当前知识范围未包含专业，请先在右上角「知识库」勾选专业';
+      loader.classList.add('hidden');
+      return;
+    }
     const major = graphMajor;
     const cacheKey = 'knowledge_graph:' + major;
     statsEl.textContent = '加载中...';
@@ -130,12 +161,20 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
   /** 切换图谱专业并重新加载。 */
   function switchGraphMajor(majorId) {
     if (!majorId || majorId === graphMajor) return;
+    if (!getKnowledgeScope().majors.includes(majorId)) return;
     graphMajor = majorId;
     localStorage.setItem('cm_graph_major', majorId);
     graphData = null;
     const svg = document.getElementById('graph-svg');
     if (svg) svg.innerHTML = '';
     loadGraph();
+  }
+
+  /** 知识范围变化后同步图谱：更新下拉框，当前专业越界时自动切换。 */
+  async function refreshGraphScope() {
+    await ensureMajorSelect();
+    const panel = document.getElementById('panel-graph');
+    if (panel && !panel.classList.contains('hidden')) loadGraph();
   }
 
   // 6 类节点颜色 —— 低饱和墨阶，选中态统一用朱砂
@@ -693,9 +732,10 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
   /**
    * 切到图谱 Tab 并把视口定位到指定节点（3 秒黄色脉冲高亮）。
    * @param {string} nodeId - 图谱节点 ID
+   * @param {boolean} [retried] - 是否已因数据未就绪重试过一次，避免无限递归
    * @returns {void}
    */
-  function focusGraphNode(nodeId) {
+  function focusGraphNode(nodeId, retried = false) {
     window.switchTab('graph');
     setTimeout(() => {
       const svg = document.getElementById('graph-svg');
@@ -722,16 +762,20 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
           node.setAttribute('stroke', 'rgba(251,248,241,0.95)');
           node.setAttribute('stroke-width', 1.2);
         }, 3000);
-      } else {
-        loadGraph().then(() => setTimeout(() => focusGraphNode(nodeId), 800));
+      } else if (!retried) {
+        // 数据可能尚未加载完；只重试一次，节点不在当前知识范围时不再递归
+        loadGraph().then(() => setTimeout(() => focusGraphNode(nodeId, true), 800));
       }
     }, 500);
   }
 
+  // 知识范围变化后同步图谱下拉框与当前数据
+  window.addEventListener('cm:scope-changed', () => { refreshGraphScope(); });
+
 // 导出 + 供 HTML 内联 onclick 使用
-export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, toggleLocalSemantic, switchGraphMajor, showGraphDetail, hideGraphDetail };
+export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, toggleLocalSemantic, switchGraphMajor, showGraphDetail, hideGraphDetail, refreshGraphScope };
 Object.assign(window, {
   loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory,
   resetGraphFilter, hideGraphTooltip, toggleLocalSemantic, switchGraphMajor,
-  showGraphDetail, hideGraphDetail,
+  showGraphDetail, hideGraphDetail, refreshGraphScope,
 });

@@ -32,6 +32,30 @@ QUESTION = {
 }
 
 
+class _MathGraphStub:
+    """只包含一个数学节点的图谱桩，避免测试依赖真实图谱种子与向量库。"""
+
+    def __init__(self):
+        self.node = {
+            "id": "derivative_definition",
+            "name": "导数定义",
+            "category": "concept",
+            "description": "函数在某点处导数的极限定义",
+        }
+
+    def get_node(self, node_id):
+        return dict(self.node) if node_id == self.node["id"] else None
+
+    def search_nodes(self, query, top_k=1):
+        return [dict(self.node)] if "导数" in query else []
+
+    def get_upstream(self, node_id):
+        return []
+
+    def all_nodes(self):
+        return [dict(self.node)]
+
+
 @pytest.fixture
 def exam_with_fake_llm(monkeypatch):
     config = LLMConfig(
@@ -78,3 +102,29 @@ def test_repeated_question_rotates_angles_without_full_stems(exam_with_fake_llm)
     assert "最近已经使用过这些切入角度" in prompt2
     assert all(key in prompt2 for key in first["variation"])
     assert QUESTION["question"] not in prompt2
+
+
+def test_question_uses_selected_major_graph(exam_with_fake_llm, monkeypatch):
+    """选择高等数学后，出题 Prompt 与知识点都来自 math 图谱，而不是计算机图谱。"""
+    monkeypatch.setattr("app.services.exam_service.get_graph", lambda _major: _MathGraphStub())
+    exam, captured = exam_with_fake_llm
+
+    result = asyncio.run(exam.generate_question("导数", "choice", "medium", major="math"))
+    assert "error" not in result
+    assert result["concept_id"] == "derivative_definition"
+
+    prompt = captured[0]["messages"][1]["content"]
+    assert "高等数学" in prompt
+    assert "计算机出题专家" not in prompt
+
+
+def test_paper_uses_aligned_major_ids(exam_with_fake_llm, monkeypatch):
+    """试卷请求里 concepts 与 majors 按下标对齐，逐题使用对应专业。"""
+    monkeypatch.setattr("app.services.exam_service.get_graph", lambda _major: _MathGraphStub())
+    exam, captured = exam_with_fake_llm
+
+    out = asyncio.run(
+        exam.generate_paper(concepts=["导数"], majors=["math"], count=1, qtypes=["choice"])
+    )
+    assert out["generated"] == 1
+    assert "高等数学" in captured[0]["messages"][1]["content"]

@@ -5,12 +5,29 @@
 import { API } from '../core/env.js';
 import { mdSafe, escapeHtml } from '../core/render.js';
 import { showToast } from '../components/ui.js';
+import { getKnowledgeScope } from '../core/knowledgeScope.js';
 import {
   getRetryQuestions,
   recordAnswer as recordLocalAnswer,
   getTodayStats,
   resolveWrong,
 } from '../core/localStore.js';
+
+  const CATEGORY_LABELS = {
+    algorithm: '算法', structure: '数据结构', operation: '操作',
+    paradigm: '编程范式', concept: '核心概念',
+  };
+  let _conceptsScopeKey = '';
+  let _conceptMajor = {};
+  let _majorNames = {};
+
+  async function _loadMajorNames() {
+    if (Object.keys(_majorNames).length) return;
+    try {
+      const data = await fetch(API + '/knowledge/majors').then(r => r.json());
+      for (const m of data.majors || []) _majorNames[m.id] = m.name;
+    } catch (_) { /* 名称接口不可用时用专业 ID 兜底 */ }
+  }
 
   // ---------- 练一练快速启动（空状态引导按钮） ----------
   /** 新手入门路径：预设知识点 + 难度后直接出题 */
@@ -21,20 +38,18 @@ import {
   }
 
   async function quickExam(conceptName, typeName) {
+    await loadExamConcepts();
     const sel = document.getElementById('exam-concept');
     const typeSel = document.getElementById('exam-type');
-    // 尝试匹配下拉选项
+    // 只允许选择当前知识范围内存在的知识点，避免越过「知识库」勾选范围
     const match = Array.from(sel.options).find(o =>
-      o.textContent.trim() === conceptName || o.value.includes(conceptName)
+      o.value && (o.textContent.trim() === conceptName || o.value.includes(conceptName))
     );
-    if (match) {
-      sel.value = match.value;
-    } else {
-      // 没找到也硬塞一个
-      const opt = document.createElement('option');
-      opt.value = conceptName; opt.textContent = conceptName;
-      sel.appendChild(opt); sel.value = conceptName;
+    if (!match) {
+      showToast('该知识点不在当前知识范围，请先在「知识库」勾选对应专业', 'info', 2600);
+      return;
     }
+    sel.value = match.value;
     // 匹配题型
     const typeMatch = Array.from(typeSel.options).find(o =>
       o.textContent.includes(typeName.slice(0, 3)) || o.value.includes(typeName.slice(0, 2))
@@ -50,8 +65,13 @@ import {
     const qtype = document.getElementById('exam-type').value;
     const diffEl = document.getElementById('exam-difficulty');
     const difficulty = diffEl ? diffEl.value : 'medium';
-    if (!concept) return;
+    if (!concept) {
+      showToast('请先在「知识库」勾选专业，再选择知识点', 'info');
+      return;
+    }
     if (!window.requireLLMConfigured?.()) return;
+    // 知识点所属专业：由选项构建时记录，确保出题使用对应知识图谱
+    const major = _conceptMajor[concept] || getKnowledgeScope().majors[0] || 'cs';
     const q = document.getElementById('exam-question');
     const empty = document.getElementById('exam-empty');
     const result = document.getElementById('exam-result');
@@ -67,6 +87,7 @@ import {
           concept: concept,
           qtype: qtype,
           difficulty: difficulty,
+          major: major,
           // 只带最近用过的角度标签，成本固定且远低于回传完整题干
           avoid_variants: _recentVariants.slice(-6),
         }),
@@ -93,30 +114,65 @@ import {
   // ==================== 练一练：出题 + 批改 ====================
   let currentQuestion = null;
 
-  async function loadExamConcepts() {
+  async function loadExamConcepts(force = false) {
     const sel = document.getElementById('exam-concept');
-    if (sel.options.length > 1) return;
-    try {
-      const g = await fetch('/api/knowledge/graph').then(r => r.json());
-      const catLabel = {algorithm:'算法', structure:'数据结构', operation:'操作', paradigm:'编程范式', concept:'核心概念'};
+    if (!sel) return;
+    const scope = getKnowledgeScope();
+    const majors = scope.majors.slice();
+    const key = majors.join(',');
+    if (!force && _conceptsScopeKey === key && sel.options.length > 0) return;
+    _conceptsScopeKey = key;
+    _conceptMajor = {};
+    sel.innerHTML = '';
+    sel.disabled = false;
+    if (!majors.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '请先在「知识库」勾选专业';
+      sel.appendChild(opt);
+      sel.disabled = true;
+      return;
+    }
+
+    await _loadMajorNames();
+    // 并行拉取所选专业的图谱，按「专业 · 分类」分组
+    const graphs = await Promise.all(majors.map(async id => {
+      try {
+        const resp = await fetch(API + '/knowledge/graph?major=' + encodeURIComponent(id));
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return { id, data: await resp.json() };
+      } catch (e) {
+        console.warn('[exam] 图谱加载失败', id, e);
+        return { id, data: { nodes: [] } };
+      }
+    }));
+
+    for (const { id, data } of graphs) {
       const groups = {};
-      (g.nodes || []).filter(n => n.category !== 'chapter').forEach(n => {
+      (data.nodes || []).filter(n => n.category !== 'chapter').forEach(n => {
         const c = n.category || 'concept';
-        if (!groups[c]) groups[c] = [];
-        groups[c].push(n);
+        (groups[c] = groups[c] || []).push(n);
       });
       Object.keys(groups).sort().forEach(cat => {
         const og = document.createElement('optgroup');
-        og.label = catLabel[cat] || cat;
-        groups[cat].sort((a, b) => a.name.localeCompare(b.name, 'zh')).forEach(n => {
+        og.label = `${_majorNames[id] || id} · ${CATEGORY_LABELS[cat] || cat}`;
+        groups[cat].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh')).forEach(n => {
           const o = document.createElement('option');
           o.value = n.id;
-          o.textContent = n.name;
+          o.textContent = n.name || n.id;
+          _conceptMajor[n.id] = id;
           og.appendChild(o);
         });
         sel.appendChild(og);
       });
-    } catch (e) { console.error(e); }
+    }
+    if (!sel.options.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '当前专业知识图谱为空';
+      sel.appendChild(opt);
+      sel.disabled = true;
+    }
   }
 
   /**
@@ -153,6 +209,35 @@ import {
 
   async function generatePaper(btn) {
     if (!window.requireLLMConfigured?.()) return;
+    await loadExamConcepts();
+    // 题目与专业范围都来自「知识库」当前勾选的专业；未勾选专业时不出卷
+    const sel = document.getElementById('exam-concept');
+    const scope = getKnowledgeScope();
+    const firstMajor = scope.majors[0];
+    if (!firstMajor) {
+      showToast('请先在「知识库」勾选专业，再生成试卷', 'info', 2600);
+      return;
+    }
+    const count = 5;
+    let concepts = [];
+    let majors = [];
+    if (sel.value) {
+      concepts = Array(count).fill(sel.value);
+      majors = Array(count).fill(_conceptMajor[sel.value] || firstMajor);
+    } else {
+      const pool = Array.from(sel.options).map(o => o.value).filter(Boolean);
+      if (!pool.length) {
+        showToast('当前知识范围没有可用知识点，请先在「知识库」勾选专业', 'info', 2600);
+        return;
+      }
+      for (let i = 0; i < count; i++) {
+        const concept = pool[i % pool.length];
+        concepts.push(concept);
+        majors.push(_conceptMajor[concept] || firstMajor);
+      }
+    }
+    const body = { count, concepts, majors };
+
     const empty = document.getElementById('exam-empty');
     const q = document.getElementById('exam-question');
     const result = document.getElementById('exam-result');
@@ -161,12 +246,6 @@ import {
     q.classList.add('hidden');
     result.classList.add('hidden');
     retry.classList.add('hidden');
-
-    // 选知识点和题数
-    const concept = document.getElementById('exam-concept').value;
-    const count = 5;
-    const body = { count };
-    if (concept) body.concepts = Array(count).fill(concept);
 
     if (!btn) btn = document.getElementById('btn-gen-paper');
     const oldText = btn.textContent;
@@ -721,6 +800,13 @@ import {
   } else {
     bindEditorShortcuts();
   }
+
+  // 知识范围变化时：练习页可见则立即重建知识点；否则下次进入时按新范围重建
+  window.addEventListener('cm:scope-changed', () => {
+    _conceptsScopeKey = '';
+    const panel = document.getElementById('panel-practice');
+    if (panel && !panel.classList.contains('hidden')) loadExamConcepts(true);
+  });
 
 // 导出 + 供 HTML 内联 onclick 使用
 export { loadExamConcepts, generateQuestion, quickExam, generatePaper, gradeQuestion, checkChoice, checkJudge, pickRetry, showHint, nextPaperQuestion, startBeginner, checkPep8, refreshTodayStats, askAiDetailed };

@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from app.core.llm_config import LLMConfig
 from app.core.logger import get_logger
+from app.knowledge.majors import DEFAULT_MAJOR_ID, MAJORS, normalize_major_id
 from app.plugins.base import GradingPlan, Question
 from app.plugins.graders.plan_based import build_default_plan
 from app.plugins.registry import DEFAULT_GENERATOR_ID
@@ -28,6 +29,14 @@ from app.services.llm_service import LLMService
 logger = get_logger("exam")
 
 GENERATOR_VERSION = "1"
+
+# 出题 Prompt 里的学科称谓；未登记的专业回退到专业展示名
+SUBJECT_LABELS = {
+    "cs": "计算机",
+    "math": "高等数学",
+    "physics": "大学物理",
+    "econ": "经济学",
+}
 
 # 同一知识点重复出题时，随机挑两个角度，避免每次都落在同一个“经典例题”上。
 VARIATION_ANGLES = [
@@ -41,7 +50,7 @@ VARIATION_ANGLES = [
     "执行过程：考察算法/数据结构某一步的中间状态",
 ]
 
-QUESTION_PROMPT = """你是资深计算机出题专家。请严格按照给定知识点和前置知识生成一道题目，并同时生成一份**可执行的判题方案**。
+QUESTION_PROMPT = """你是资深{subject}出题专家。请严格按照给定知识点和前置知识生成一道题目，并同时生成一份**可执行的判题方案**。
 
 知识点：{concept}
 知识点说明：{concept_desc}
@@ -100,23 +109,29 @@ QUESTION_PROMPT = """你是资深计算机出题专家。请严格按照给定�
 class ExamService:
     def __init__(self, config: LLMConfig):
         self.llm = LLMService(config)
-        self.graph = get_graph()
 
     async def generate_question(self, concept: str, qtype: str = "any", difficulty: str = "medium",
-                                avoid_variants: Optional[list[str]] = None):
+                                avoid_variants: Optional[list[str]] = None,
+                                major: Optional[str] = None):
         """生成一道题，并附带判题方案。
+
+        major 指定知识点所属专业（cs / math / physics / econ），缺省为计算机科学；
+        出题 Prompt、知识点说明与前置关系都取自该专业的图谱。
 
         avoid_variants 是前端最近用过的切入角度（轻量指纹，不是完整题干）。
         用它做轮换，既避免同一知识点反复出“经典例题”，又不会让 Prompt 随历史增长。
         """
-        node = None
-        matches = self.graph.search_nodes(concept, top_k=1)
-        if matches:
-            node = matches[0]
+        major_id = normalize_major_id(major) or DEFAULT_MAJOR_ID
+        graph = get_graph(major_id)
+        node = graph.get_node(concept)
+        if node is None:
+            matches = graph.search_nodes(concept, top_k=1)
+            node = matches[0] if matches else None
         concept_name = (node or {}).get("name", concept)
         concept_desc = (node or {}).get("description", "")
-        prereq_ids = self.graph.get_upstream(node["id"]) if node else []
+        prereq_ids = graph.get_upstream(node["id"]) if node else []
         prereq_names = [p.get("name", p["id"]) for p in prereq_ids[:4]] or ["无"]
+        subject = SUBJECT_LABELS.get(major_id) or MAJORS[major_id].name
 
         qtype_hint = {
             "choice": "请生成选择题",
@@ -149,6 +164,7 @@ class ExamService:
             avoid_text = "最近已经使用过这些切入角度，请尽量避开：" + "、".join(sorted(recent_keys))
 
         prompt = QUESTION_PROMPT.format(
+            subject=subject,
             concept=concept_name,
             concept_desc=concept_desc or "无",
             prerequisites="、".join(prereq_names),
@@ -191,13 +207,32 @@ class ExamService:
         count: int = 5,
         qtypes: list[str] = None,
         difficulty: str = "medium",
+        majors: list[str] = None,
     ) -> dict:
-        """生成一份试卷（多道题）。"""
+        """生成一份试卷（多道题）。
+
+        majors 与 concepts 按下标对齐，用于指定每道题取自哪个专业知识图谱；
+        缺省时按计算机科学处理。concepts 为空时从所选专业中自动挑选知识点。
+        """
+        major_ids = [normalize_major_id(m) or DEFAULT_MAJOR_ID for m in (majors or [])]
         if not concepts:
-            all_nodes = self.graph.all_nodes()
-            candidates = [n for n in all_nodes if n.get("category") in ("algorithm", "structure")]
+            selected = list(dict.fromkeys(major_ids)) or [DEFAULT_MAJOR_ID]
+            candidates = []
+            for mid in selected:
+                graph = get_graph(mid)
+                nodes = [
+                    n for n in graph.all_nodes()
+                    if n.get("category") in ("algorithm", "structure")
+                ]
+                # 数学 / 物理 / 经济等专业没有 algorithm / structure 分类，
+                # 退回该专业的全部非章节节点，避免自动出卷为空。
+                if not nodes:
+                    nodes = [n for n in graph.all_nodes() if n.get("category") != "chapter"]
+                candidates.extend((n, mid) for n in nodes)
             random.shuffle(candidates)
-            concepts = [n["id"] for n in candidates[:count]]
+            picked = candidates[:count]
+            concepts = [n["id"] for n, _ in picked]
+            major_ids = [mid for _, mid in picked]
 
         # 尊重调用方传入的题型列表：不足时循环补齐，而不是整段丢弃
         if not qtypes:
@@ -208,13 +243,19 @@ class ExamService:
                 qtypes = ["any"]
             qtypes = (qtypes * ((count // len(qtypes)) + 1))[:count]
 
+        def major_at(i: int) -> str:
+            return major_ids[i] if i < len(major_ids) else DEFAULT_MAJOR_ID
+
         sem = asyncio.Semaphore(3)
 
-        async def _bounded(concept, qtype):
+        async def _bounded(concept, qtype, major_id):
             async with sem:
-                return await self.generate_question(concept, qtype, difficulty)
+                return await self.generate_question(concept, qtype, difficulty, major=major_id)
 
-        tasks = [_bounded(c, t) for c, t in zip(concepts[:count], qtypes[:count], strict=False)]
+        tasks = [
+            _bounded(concept, qtype, major_at(i))
+            for i, (concept, qtype) in enumerate(zip(concepts[:count], qtypes[:count], strict=False))
+        ]
         questions = await asyncio.gather(*tasks)
         valid = [q for q in questions if q and "error" not in q]
         logger.info(f"📄 试卷生成: 成功 {len(valid)}/{count} 题")

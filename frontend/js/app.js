@@ -213,6 +213,8 @@ window.toggleTheme = toggleTheme;
       document.getElementById('btn-logout').classList.add('hidden');
     }
     window.updateRoleUI?.();
+    // 登录/退出会切换账号级知识范围，通知练一练与图谱按新范围刷新
+    window.dispatchEvent(new CustomEvent('cm:scope-changed'));
   }
 
   function doLogout() {

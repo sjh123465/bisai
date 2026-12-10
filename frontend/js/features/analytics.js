@@ -4,6 +4,7 @@
  */
 import { mdSafe, escapeHtml } from '../core/render.js';
 import { ensureEcharts } from '../core/vendor.js';
+import { getKnowledgeScope } from '../core/knowledgeScope.js';
 import {
   getMasteryNamed,
   getWeakPoints,
@@ -387,11 +388,30 @@ import {
 
   async function refreshDashboard() {
     try {
-      const g = await fetch('/api/knowledge/graph').then(r => r.json()).catch(() => null);
-      if (g) {
-        document.getElementById('stat-nodes').textContent = g.nodes?.length ?? '—';
-        document.getElementById('stat-edges').textContent = g.edges?.length ?? '—';
+      // 图谱统计只汇总「知识库」中勾选的专业；纯书架模式显示占位符
+      const majors = getKnowledgeScope().majors;
+      let nodes = 0;
+      let edges = 0;
+      let hasData = false;
+      if (majors.length) {
+        const graphs = await Promise.all(majors.map(async major => {
+          try {
+            const resp = await fetch('/api/knowledge/graph?major=' + encodeURIComponent(major));
+            return resp.ok ? await resp.json() : null;
+          } catch (_) {
+            return null;
+          }
+        }));
+        for (const g of graphs) {
+          if (g && Array.isArray(g.nodes)) {
+            nodes += g.nodes.length;
+            edges += Array.isArray(g.edges) ? g.edges.length : 0;
+            hasData = true;
+          }
+        }
       }
+      document.getElementById('stat-nodes').textContent = hasData ? String(nodes) : '—';
+      document.getElementById('stat-edges').textContent = hasData ? String(edges) : '—';
       const role = localStorage.getItem('cm_role');
       if (role === 'teacher') {
         // 班级数据由 classroom 模块加载后缓存在 window.__teacherDashboard
@@ -464,5 +484,8 @@ import {
   }
 
 // 导出 + 供 HTML 内联 onclick 使用
+  // 知识范围变化后，侧栏图谱统计立即按新专业汇总
+  window.addEventListener('cm:scope-changed', () => { refreshDashboard(); });
+
 export { loadTeacher, refreshDashboard, refreshLocalSideStats, generateReport, toggleReportExpand, refreshProgressCurve, refreshPersonalRadar, renderStudentPersonalView, renderTeacherDashboard };
 Object.assign(window, { loadTeacher, refreshDashboard, refreshLocalSideStats, generateReport, toggleReportExpand, refreshProgressCurve, refreshPersonalRadar, renderStudentPersonalView, renderTeacherDashboard });

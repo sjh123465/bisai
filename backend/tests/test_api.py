@@ -84,6 +84,17 @@ def test_llm_endpoints_require_user_key(client):
     assert client.get("/api/settings/llm/providers").status_code == 200
 
 
+def test_exam_rejects_unknown_major(client):
+    """出题请求里的专业必须是已登记的知识库，避免静默回退到计算机。"""
+    r = client.post(
+        "/api/exam/generate",
+        json={"concept": "导数", "major": "nope"},
+        headers={"X-LLM-Provider": "deepseek", "X-LLM-Key": "sk-test-12345678"},
+    )
+    assert r.status_code == 400
+    assert "未知专业" in r.json()["detail"]
+
+
 def test_metrics_requires_teacher(client, student_headers, teacher_headers):
     assert client.get("/api/metrics").status_code == 401
     assert client.get("/api/metrics", headers=student_headers).status_code == 403

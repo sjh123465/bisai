@@ -247,7 +247,13 @@ export function closeBooks() {
 /** 确认当前知识范围：勾选时已即时保存，这里提示并关闭弹层。 */
 export function confirmScope() {
   showToast('知识范围：' + _scopeLabel(), 'success', 2000);
+  _notifyScopeChanged();
   closeBooks();
+}
+
+/** 通知练一练 / 图谱按新的知识范围刷新（专业变化会改变可选题目与图谱）。 */
+function _notifyScopeChanged() {
+  window.dispatchEvent(new CustomEvent('cm:scope-changed'));
 }
 
 export async function refreshBooks({ silent = false } = {}) {
@@ -336,6 +342,7 @@ export function toggleMajorScope(majorId, checked) {
   }
   _renderScope();
   _updateHeader();
+  _notifyScopeChanged();
 }
 
 export function toggleBookScope(bookId, checked) {

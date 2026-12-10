@@ -3,22 +3,37 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import List, Optional
 from app.core.llm_config import LLMConfig, require_llm_config
+from app.knowledge.majors import normalize_major_id
 from app.services.exam_service import get_exam
 from app.services.grading_service import get_grade
 
 router = APIRouter(prefix="/api/exam", tags=["出题批改"])
 
 
+def _checked_major(value: Optional[str]) -> Optional[str]:
+    """校验专业 ID；未传返回 None，未知专业直接 400，避免静默回退到计算机。"""
+    if value is None or not str(value).strip():
+        return None
+    major_id = normalize_major_id(value)
+    if not major_id:
+        raise HTTPException(status_code=400, detail=f"未知专业: {value}")
+    return major_id
+
+
 class GenerateRequest(BaseModel):
     concept: str
     qtype: str = "any"  # choice / judge / code / any
     difficulty: str = "medium"  # easy / medium / hard
+    # 知识点所属专业知识库；缺省为计算机科学
+    major: Optional[str] = None
     # 最近用过的切入角度（浏览器本地维护的轻量指纹），用于连续出题时轮换
     avoid_variants: Optional[List[str]] = None
 
 
 class PaperRequest(BaseModel):
     concepts: Optional[List[str]] = None
+    # 与 concepts 按下标对齐的专业 ID；缺省为计算机科学
+    majors: Optional[List[str]] = None
     count: int = 5
     qtypes: Optional[List[str]] = None
 
@@ -34,15 +49,18 @@ class GradeRequest(BaseModel):
 @router.post("/generate")
 async def generate_question(req: GenerateRequest, config: LLMConfig = Depends(require_llm_config)):
     exam = get_exam(config)
-    return await exam.generate_question(req.concept, req.qtype, req.difficulty,
-                                        avoid_variants=req.avoid_variants)
+    return await exam.generate_question(
+        req.concept, req.qtype, req.difficulty,
+        avoid_variants=req.avoid_variants, major=_checked_major(req.major),
+    )
 
 
 @router.post("/paper")
 async def generate_paper(req: PaperRequest, config: LLMConfig = Depends(require_llm_config)):
-    """生成一份试卷（多道题，自动从图谱选知识点）"""
+    """生成一份试卷（多道题，自动从所选专业知识图谱选知识点）"""
     exam = get_exam(config)
-    return await exam.generate_paper(req.concepts, req.count, req.qtypes)
+    majors = [_checked_major(m) for m in req.majors] if req.majors else None
+    return await exam.generate_paper(req.concepts, req.count, req.qtypes, majors=majors)
 
 
 @router.post("/grade")
