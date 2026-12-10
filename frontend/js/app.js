@@ -6,6 +6,7 @@ import { API } from './core/env.js';
 import { addMessage, updateMessage, jsStr, escapeHtml, formatChatTime } from './core/render.js';
 import { llmHeaders, hasLLMSettings } from './core/llmSettings.js';
 import { getWeakPoints } from './core/localStore.js';
+import { getKnowledgeScope } from './core/knowledgeScope.js';
 import { loadChatMessages, appendChatMessage, clearChatMessages } from './core/chatStore.js';
 import {
   sendMessage,
@@ -323,31 +324,60 @@ window.toggleTheme = toggleTheme;
     if (tab === 'teacher') loadSideWeak();
   }
 
-  // 练一练：热门知识点一键出题
+  // 练一练：热门知识点一键出题（跟随「知识库」勾选的专业）
   async function loadSidePractice() {
     const list = document.getElementById('side-practice-list');
-    if (list.dataset.loaded) return;
+    if (!list || list.dataset.loaded === '1') return;
+    const majors = getKnowledgeScope().majors;
+    if (!majors.length) {
+      list.innerHTML = '<span class="text-xs text-slate-500">请先在右上角「知识库」勾选专业</span>';
+      return;
+    }
     try {
-      const g = await fetch(API + '/knowledge/graph').then(r => r.json());
-      // 选非章节节点，按连接度排序取前 12（图谱 API 不返回 _deg，前端用边计算）
-      const degree = {};
-      (g.edges || []).forEach(e => {
-        degree[e.source] = (degree[e.source] || 0) + 1;
-        degree[e.target] = (degree[e.target] || 0) + 1;
-      });
-      const concepts = (g.nodes || [])
-        .filter(n => n.category !== 'chapter')
-        .sort((a, b) => (degree[b.id] || 0) - (degree[a.id] || 0))
-        .slice(0, 12);
-      if (concepts.length === 0) { list.innerHTML = '<span class="text-xs text-slate-500">暂无知识点</span>'; return; }
-      list.innerHTML = concepts.map(c =>
-        `<button onclick="quickExam(${jsStr(c.id)},'编程题')" class="quick-chip">${escapeHtml(c.name || c.id)}</button>`
-      ).join('');
+      const graphs = await Promise.all(majors.map(async major => {
+        try {
+          const resp = await fetch(API + '/knowledge/graph?major=' + encodeURIComponent(major));
+          return resp.ok ? { major, data: await resp.json() } : null;
+        } catch (_) {
+          return null;
+        }
+      }));
+      // 每个专业按连接度取热门节点，再跨专业统一排序取前 12
+      const items = [];
+      for (const g of graphs) {
+        if (!g || !Array.isArray(g.data.nodes)) continue;
+        const degree = {};
+        (g.data.edges || []).forEach(e => {
+          degree[e.source] = (degree[e.source] || 0) + 1;
+          degree[e.target] = (degree[e.target] || 0) + 1;
+        });
+        g.data.nodes.filter(n => n.category !== 'chapter').forEach(n => {
+          items.push({ node: n, major: g.major, degree: degree[n.id] || 0 });
+        });
+      }
+      items.sort((a, b) => b.degree - a.degree);
+      const concepts = items.slice(0, 12);
+      if (concepts.length === 0) {
+        list.innerHTML = '<span class="text-xs text-slate-500">暂无知识点</span>';
+        return;
+      }
+      list.innerHTML = concepts.map(({ node, major }) => {
+        const type = major === 'cs' ? '编程题' : '任意题型';
+        return `<button onclick="quickExam(${jsStr(node.id)},${jsStr(type)})" class="quick-chip" title="${escapeHtml(node.name || node.id)}">${escapeHtml(node.name || node.id)}</button>`;
+      }).join('');
       list.dataset.loaded = '1';
     } catch (e) {
       list.innerHTML = '<span class="text-xs text-rose-400">加载失败</span>';
     }
   }
+
+  // 知识范围变化后，热门知识点与练一练下拉一起刷新
+  window.addEventListener('cm:scope-changed', () => {
+    const list = document.getElementById('side-practice-list');
+    if (list) list.dataset.loaded = '';
+    const panel = document.getElementById('panel-practice');
+    if (panel && !panel.classList.contains('hidden')) loadSidePractice();
+  });
 
   // 学情：薄弱知识点 Top 3
   async function loadSideWeak() {
