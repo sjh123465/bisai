@@ -83,6 +83,25 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     return found ? found.name : id;
   }
 
+  /** 图例只展示当前图谱实际存在的分类 */
+  function applyGraphLegend(nodes) {
+    const cats = new Set((nodes || []).map(n => n.category || 'concept'));
+    document.querySelectorAll('.legend-item').forEach(el => {
+      el.style.display = cats.has(el.dataset.cat) ? '' : 'none';
+    });
+  }
+
+  /** 搜索框占位符使用当前专业的节点示例 */
+  function updateSearchPlaceholder(nodes) {
+    const el = document.getElementById('quick-search');
+    if (!el) return;
+    const names = (nodes || [])
+      .filter(n => n.category !== 'chapter')
+      .slice(0, 2)
+      .map(n => n.name || n.id);
+    el.placeholder = names.length ? `搜索：${names.join('、')}...` : '搜索知识点...';
+  }
+
   async function loadGraph() {
     const statsEl = document.getElementById('graph-stats');
     const loader = document.getElementById('graph-loader');
@@ -95,6 +114,8 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       const svg = document.getElementById('graph-svg');
       if (svg) svg.innerHTML = '';
       hideGraphDetail();
+      applyGraphLegend([]);
+      updateSearchPlaceholder([]);
       statsEl.textContent = '当前知识范围未包含专业，请先在右上角「知识库」勾选专业';
       loader.classList.add('hidden');
       return;
@@ -114,6 +135,8 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
         loadGraphMeta();
         rebuildPrereq();
         renderGraph(cached);
+        applyGraphLegend(cached.nodes);
+        updateSearchPlaceholder(cached.nodes);
         painted = true;
         loader.classList.add('hidden');
       }
@@ -135,6 +158,8 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
       if (major !== graphMajor) return;
       if (!Array.isArray(fresh.nodes) || fresh.nodes.length === 0) {
         graphData = { nodes: [], edges: [] };
+        applyGraphLegend([]);
+        updateSearchPlaceholder([]);
         statsEl.textContent = `${majorName(major)}暂无图谱数据`;
         loader.classList.add('hidden');
         return;
@@ -145,6 +170,8 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
         || fresh.edges.length !== graphData.edges.length;
       graphData = fresh;
       statsEl.textContent = `共 ${fresh.nodes.length} 节点 · ${fresh.edges.length} 边 · ${majorName(major)}`;
+      applyGraphLegend(fresh.nodes);
+      updateSearchPlaceholder(fresh.nodes);
       if (changed) {
         loadGraphMeta();
         rebuildPrereq();

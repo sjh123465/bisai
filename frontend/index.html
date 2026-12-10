@@ -235,11 +235,11 @@
           <p class="welcome-sub">不直接给答案，而是调用工具、拆解思路、陪你一步步走到结论。选一个入口开始。</p>
 
           <div class="welcome-list">
-            <button onclick="startFromCard('什么是红黑树？它和 AVL 树有什么区别？')" class="welcome-card">
+            <button id="welcome-card-concept" onclick="startFromCard('请讲解当前知识范围里的一个核心概念。')" class="welcome-card">
               <span class="welcome-num">01</span>
               <span class="welcome-body">
                 <span class="welcome-card-title">知识问答</span>
-                <span class="welcome-card-desc">概念、原理与复杂度辨析 · 红黑树 vs AVL</span>
+                <span class="welcome-card-desc">概念、原理与图谱关系 · 跟随知识范围</span>
               </span>
               <svg class="cm-icon welcome-arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
             </button>
@@ -251,11 +251,11 @@
               </span>
               <svg class="cm-icon welcome-arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
             </button>
-            <button onclick="startFromCard('出一道关于快速排序的编程题，并给我提示')" class="welcome-card">
+            <button onclick="startFromCard('根据我的知识范围出一道题，并给我提示')" class="welcome-card">
               <span class="welcome-num">03</span>
               <span class="welcome-body">
                 <span class="welcome-card-title">出题练习</span>
-                <span class="welcome-card-desc">按知识点生成题目并批改 · 选择 / 判断 / 编程</span>
+                <span class="welcome-card-desc">按当前「知识库」范围生成题目并批改 · 选择 / 判断 / 编程</span>
               </span>
               <svg class="cm-icon welcome-arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
             </button>
@@ -303,16 +303,16 @@
           </button>
           <input type="file" id="img-upload" accept="image/*" class="hidden" onchange="uploadImage(event)">
           <span class="composer-divider"></span>
-          <button onclick="sendQuick('什么是红黑树？')" class="quick-chip">什么是红黑树？</button>
-          <button onclick="sendQuick('快速排序为什么会超时？')" class="quick-chip">快排超时排查</button>
-          <button onclick="sendQuick('图论我应该先学什么？')" class="quick-chip">学习路径推荐</button>
-          <button onclick="sendQuick('请总结一下动态规划的核心思想')" class="quick-chip">动态规划核心</button>
+          <button onclick="sendQuick('请讲解当前知识范围里的一个核心概念。')" class="quick-chip">讲解一个概念</button>
+          <button onclick="sendQuick('帮我对比两个容易混淆的概念。')" class="quick-chip">易混概念</button>
+          <button onclick="sendQuick('教我如何从基础到进阶学习当前专业。')" class="quick-chip">学习路径</button>
+          <button onclick="sendQuick('出一道当前知识范围的题，并给出提示。')" class="quick-chip">出题练习</button>
           <button onclick="clearChatUI()" class="tool-link ml-auto">
             <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-trash"></use></svg>清空对话
           </button>
         </div>
         <div class="composer-row">
-          <textarea id="user-input" rows="2" placeholder="问我任何计算机知识 — 理论、代码、算法... 我会调用工具帮你"
+          <textarea id="user-input" rows="2" placeholder="问我当前知识范围内的任何问题 — 概念、原理、代码... 我会调用工具帮你"
             class="resize-none outline-none"
             onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();sendMessage();}"></textarea>
           <button onclick="toggleVoiceInput()" id="voice-btn" title="语音提问（Chrome / Edge，需允许麦克风）" class="icon-btn">
@@ -421,29 +421,11 @@
 
           <div class="beginner-path mt-8">
             <p class="text-[11px] text-slate-500 mb-2">新手入门路径 · 按「基础 → 进阶」顺序练</p>
-            <div class="beginner-grid">
-              <button onclick="startBeginner('数组','easy')" class="beginner-item">
-                <div class="bi-title">01 · 数组</div>
-                <div class="bi-sub">基础 · 简单</div>
-              </button>
-              <button onclick="startBeginner('栈','easy')" class="beginner-item">
-                <div class="bi-title">02 · 栈</div>
-                <div class="bi-sub">基础 · 简单</div>
-              </button>
-              <button onclick="startBeginner('递归','medium')" class="beginner-item">
-                <div class="bi-title">03 · 递归</div>
-                <div class="bi-sub">进阶 · 中等</div>
-              </button>
-            </div>
+            <div class="beginner-grid" id="practice-beginner-grid"></div>
           </div>
 
           <p class="text-[11px] text-slate-500 mt-8 mb-2">或直接试试热门知识点</p>
-          <div class="popular-row">
-            <button onclick="quickExam('快速排序','编程题')" class="btn btn-ghost btn-xs">快速排序 · 编程</button>
-            <button onclick="quickExam('红黑树','选择题')" class="btn btn-ghost btn-xs">红黑树 · 选择</button>
-            <button onclick="quickExam('BFS','编程题')" class="btn btn-ghost btn-xs">BFS · 编程</button>
-            <button onclick="quickExam('动态规划','选择题')" class="btn btn-ghost btn-xs">动态规划 · 选择</button>
-          </div>
+          <div class="popular-row" id="practice-popular"></div>
         </div>
       </div>
     </div>

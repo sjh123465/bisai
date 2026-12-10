@@ -3,9 +3,10 @@
  * @module features/exam
  */
 import { API } from '../core/env.js';
-import { mdSafe, escapeHtml } from '../core/render.js';
+import { mdSafe, escapeHtml, jsStr } from '../core/render.js';
 import { showToast } from '../components/ui.js';
 import { getKnowledgeScope } from '../core/knowledgeScope.js';
+import { getScopedHotConcepts } from './knowledgeExamples.js';
 import {
   getRetryQuestions,
   recordAnswer as recordLocalAnswer,
@@ -17,9 +18,76 @@ import {
     algorithm: '算法', structure: '数据结构', operation: '操作',
     paradigm: '编程范式', concept: '核心概念',
   };
+  // 仅勾选计算机时保留原有的精选入门路径；其他范围按图谱动态生成
+  const CS_BEGINNER = [
+    { key: '数组', sub: '基础 · 简单', difficulty: 'easy' },
+    { key: '栈', sub: '基础 · 简单', difficulty: 'easy' },
+    { key: '递归', sub: '进阶 · 中等', difficulty: 'medium' },
+  ];
+  const CS_POPULAR = [
+    { key: '快速排序', type: '编程题', tag: '编程' },
+    { key: '红黑树', type: '选择题', tag: '选择' },
+    { key: 'BFS', type: '编程题', tag: '编程' },
+    { key: '动态规划', type: '选择题', tag: '选择' },
+  ];
+  let _emptyStateToken = 0;
   let _conceptsScopeKey = '';
   let _conceptMajor = {};
   let _majorNames = {};
+
+  /** 练一练空状态：入门路径与热门知识点按当前知识范围生成。 */
+  async function renderPracticeEmpty() {
+    const grid = document.getElementById('practice-beginner-grid');
+    const popular = document.getElementById('practice-popular');
+    if (!grid || !popular) return;
+    const token = ++_emptyStateToken;
+    const majors = getKnowledgeScope().majors;
+    if (!majors.length) {
+      grid.innerHTML = '<p class="text-xs text-slate-500">请先在右上角「知识库」勾选专业</p>';
+      popular.innerHTML = '';
+      return;
+    }
+    if (majors.length === 1 && majors[0] === 'cs') {
+      grid.innerHTML = CS_BEGINNER.map((c, i) => `
+        <button onclick="startBeginner(${jsStr(c.key)},${jsStr(c.difficulty)})" class="beginner-item">
+          <div class="bi-title">0${i + 1} · ${escapeHtml(c.key)}</div>
+          <div class="bi-sub">${c.sub}</div>
+        </button>`).join('');
+      popular.innerHTML = CS_POPULAR.map(c =>
+        `<button onclick="quickExam(${jsStr(c.key)},${jsStr(c.type)})" class="btn btn-ghost btn-xs">${escapeHtml(c.key)} · ${c.tag}</button>`
+      ).join('');
+      return;
+    }
+
+    const { items } = await getScopedHotConcepts(Number.POSITIVE_INFINITY);
+    if (token !== _emptyStateToken) return;
+    if (!items.length) {
+      grid.innerHTML = '<p class="text-xs text-slate-500">当前专业暂无可用知识点</p>';
+      popular.innerHTML = '';
+      return;
+    }
+    // 入门卡优先取每个专业入度为 0 的节点，不足 3 个再按热度补齐
+    const picks = [];
+    for (const major of majors) {
+      const root = items.find(c => c.major === major && c.inDegree === 0);
+      if (root) picks.push(root);
+    }
+    for (const c of items) {
+      if (picks.length >= 3) break;
+      if (!picks.includes(c)) picks.push(c);
+    }
+    grid.innerHTML = picks.slice(0, 3).map((c, i) => `
+      <button onclick="startBeginner(${jsStr(c.id)},'easy')" class="beginner-item">
+        <div class="bi-title">0${i + 1} · ${escapeHtml(c.name)}</div>
+        <div class="bi-sub">入门 · ${escapeHtml(CATEGORY_LABELS[c.category] || '核心概念')}</div>
+      </button>`).join('');
+    popular.innerHTML = items.slice(0, 4).map(c => {
+      const type = c.major === 'cs' ? '编程题' : '任意题型';
+      const tag = c.major === 'cs' ? '编程' : '练习';
+      return `<button onclick="quickExam(${jsStr(c.id)},${jsStr(type)})" class="btn btn-ghost btn-xs">${escapeHtml(c.name)} · ${tag}</button>`;
+    }).join('');
+  }
+
 
   async function _loadMajorNames() {
     if (Object.keys(_majorNames).length) return;
@@ -117,6 +185,7 @@ import {
   async function loadExamConcepts(force = false) {
     const sel = document.getElementById('exam-concept');
     if (!sel) return;
+    renderPracticeEmpty();
     const scope = getKnowledgeScope();
     const majors = scope.majors.slice();
     const key = majors.join(',');

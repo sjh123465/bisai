@@ -6,7 +6,7 @@ import { API } from './core/env.js';
 import { addMessage, updateMessage, jsStr, escapeHtml, formatChatTime } from './core/render.js';
 import { llmHeaders, hasLLMSettings } from './core/llmSettings.js';
 import { getWeakPoints } from './core/localStore.js';
-import { getKnowledgeScope } from './core/knowledgeScope.js';
+import { getScopedHotConcepts } from './features/knowledgeExamples.js';
 import { loadChatMessages, appendChatMessage, clearChatMessages } from './core/chatStore.js';
 import {
   sendMessage,
@@ -34,6 +34,7 @@ import { showToast, openModal, closeModal } from './components/ui.js';
 
 // ---------- 主题：深色 / 浅色（localStorage 优先，其次跟随系统） ----------
 const THEME_KEY = 'cm_theme';
+let _chatExamplesToken = 0;
 
 function _preferredTheme() {
   const saved = localStorage.getItem(THEME_KEY);
@@ -250,7 +251,7 @@ window.toggleTheme = toggleTheme;
       // 登录成功后显示当前账号的本地对话；新账号没有历史时写入一条欢迎语
       const welcomeMsg = data.role === 'teacher'
         ? `欢迎回来，${data.username}。已为你切到「学情」。\n\n你可以：\n- 查看班级作业完成情况与薄弱知识点\n- 创建班级并批量布置统一作业\n- 生成班级学情分析报告`
-        : `欢迎，${data.username}。可以从这里开始：\n\n- 直接问：「红黑树和 AVL 有什么区别？」\n- 切到「练一练」开始做题\n- 在「图谱」里浏览学科结构`;
+        : `欢迎，${data.username}。可以从这里开始：\n\n- 直接问你正在学的知识点\n- 切到「练一练」按当前知识范围做题\n- 在「图谱」里浏览所选专业结构`;
       reloadChatForCurrentUser({ greeting: welcomeMsg });
       window.refreshBooks?.();
       if (data.role === 'teacher') switchTab('teacher');
@@ -262,6 +263,7 @@ window.toggleTheme = toggleTheme;
   refreshUserUI();
   window.updateLLMStatus?.();
   switchTab('chat'); // 初始化 Tab 面板显隐（刷新后主区空白的根因）
+  renderChatExamples(); // 欢迎卡片与快捷提问按当前知识范围生成示例
   reloadChatForCurrentUser(); // 刷新后恢复当前账号的本地对话
   window.refreshBooks?.(); // 更新顶栏知识库徽标（此时全局 fetch 拦截器已就绪）
 
@@ -328,42 +330,19 @@ window.toggleTheme = toggleTheme;
   async function loadSidePractice() {
     const list = document.getElementById('side-practice-list');
     if (!list || list.dataset.loaded === '1') return;
-    const majors = getKnowledgeScope().majors;
-    if (!majors.length) {
-      list.innerHTML = '<span class="text-xs text-slate-500">请先在右上角「知识库」勾选专业</span>';
-      return;
-    }
     try {
-      const graphs = await Promise.all(majors.map(async major => {
-        try {
-          const resp = await fetch(API + '/knowledge/graph?major=' + encodeURIComponent(major));
-          return resp.ok ? { major, data: await resp.json() } : null;
-        } catch (_) {
-          return null;
-        }
-      }));
-      // 每个专业按连接度取热门节点，再跨专业统一排序取前 12
-      const items = [];
-      for (const g of graphs) {
-        if (!g || !Array.isArray(g.data.nodes)) continue;
-        const degree = {};
-        (g.data.edges || []).forEach(e => {
-          degree[e.source] = (degree[e.source] || 0) + 1;
-          degree[e.target] = (degree[e.target] || 0) + 1;
-        });
-        g.data.nodes.filter(n => n.category !== 'chapter').forEach(n => {
-          items.push({ node: n, major: g.major, degree: degree[n.id] || 0 });
-        });
+      const { majors, items } = await getScopedHotConcepts(12);
+      if (!majors.length) {
+        list.innerHTML = '<span class="text-xs text-slate-500">请先在右上角「知识库」勾选专业</span>';
+        return;
       }
-      items.sort((a, b) => b.degree - a.degree);
-      const concepts = items.slice(0, 12);
-      if (concepts.length === 0) {
+      if (items.length === 0) {
         list.innerHTML = '<span class="text-xs text-slate-500">暂无知识点</span>';
         return;
       }
-      list.innerHTML = concepts.map(({ node, major }) => {
-        const type = major === 'cs' ? '编程题' : '任意题型';
-        return `<button onclick="quickExam(${jsStr(node.id)},${jsStr(type)})" class="quick-chip" title="${escapeHtml(node.name || node.id)}">${escapeHtml(node.name || node.id)}</button>`;
+      list.innerHTML = items.map(c => {
+        const type = c.major === 'cs' ? '编程题' : '任意题型';
+        return `<button onclick="quickExam(${jsStr(c.id)},${jsStr(type)})" class="quick-chip" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</button>`;
       }).join('');
       list.dataset.loaded = '1';
     } catch (e) {
@@ -371,22 +350,78 @@ window.toggleTheme = toggleTheme;
     }
   }
 
-  // 知识范围变化后，热门知识点与练一练下拉一起刷新
+  // 对话欢迎卡片与快捷提问：按当前知识范围取示例知识点
+  async function renderChatExamples() {
+    const card = document.getElementById('welcome-card-concept');
+    const chips = /** @type {HTMLElement[]} */ (Array.from(document.querySelectorAll('.composer-tools .quick-chip')));
+    if (!card && !chips.length) return;
+    const token = ++_chatExamplesToken;
+    const { majors, items } = await getScopedHotConcepts(4);
+    if (token !== _chatExamplesToken) return;
+    const concepts = items.slice(0, 4);
+
+    if (card) {
+      const desc = card.querySelector('.welcome-card-desc');
+      if (concepts.length) {
+        const first = concepts[0];
+        card.onclick = () => startFromCard(
+          `请讲解「${first.name}」：概念、原理，以及它在知识图谱中的前置和后继关系。`
+        );
+        if (desc) desc.textContent = `概念、原理与图谱关系 · ${first.name}`;
+      } else {
+        card.onclick = () => startFromCard('请讲解当前知识范围里的一个核心概念，并说明它的前置知识。');
+        if (desc) desc.textContent = majors.length ? '按当前知识范围讲解核心概念' : '请先在「知识库」勾选专业';
+      }
+    }
+
+    const fallbackLabels = ['梳理重点', '复习路径', '概念对比', '薄弱练习'];
+    const fallbackPrompts = [
+      '请帮我梳理当前知识范围的重点。',
+      '我想系统复习当前专业，应该从哪开始？',
+      '帮我对比两个容易混淆的概念。',
+      '根据我的薄弱点推荐下一步练习。',
+    ];
+    chips.forEach((chip, i) => {
+      if (concepts.length) {
+        const concept = concepts[i] || concepts[0];
+        chip.style.display = '';
+        chip.textContent = `讲解「${concept.name}」`;
+        chip.onclick = () => sendQuick(`请讲解「${concept.name}」，并给出一个具体例子。`);
+      } else {
+        chip.style.display = '';
+        chip.textContent = fallbackLabels[i] || fallbackLabels[0];
+        chip.onclick = () => sendQuick(fallbackPrompts[i] || fallbackPrompts[0]);
+      }
+    });
+  }
+
+  // 知识范围变化后，热门知识点、对话示例与薄弱知识点一起刷新
   window.addEventListener('cm:scope-changed', () => {
     const list = document.getElementById('side-practice-list');
     if (list) list.dataset.loaded = '';
     const panel = document.getElementById('panel-practice');
     if (panel && !panel.classList.contains('hidden')) loadSidePractice();
+    const teacherPanel = document.getElementById('panel-teacher');
+    if (teacherPanel && !teacherPanel.classList.contains('hidden')) loadSideWeak();
+    renderChatExamples();
   });
 
-  // 学情：薄弱知识点 Top 3
+  // 学情：薄弱知识点 Top 3（只统计当前知识范围内的知识点）
   async function loadSideWeak() {
     const list = document.getElementById('side-weak-list');
     const role = localStorage.getItem('cm_role');
     if (role !== 'teacher') {
-      const weak = getWeakPoints(0.6, 3);
+      const { majors, items } = await getScopedHotConcepts(Number.POSITIVE_INFINITY);
+      if (!majors.length) {
+        list.innerHTML = '<p class="text-xs text-slate-500">请先在右上角「知识库」勾选专业</p>';
+        return;
+      }
+      const allowed = new Set(items.map(c => c.id));
+      const weak = getWeakPoints(0.6, 12)
+        .filter(item => allowed.has(item.concept_id))
+        .slice(0, 3);
       if (!weak.length) {
-        list.innerHTML = '<p class="text-xs text-slate-500">暂无本地薄弱知识点 · 去练一练生成画像</p>';
+        list.innerHTML = '<p class="text-xs text-slate-500">当前知识范围暂无薄弱知识点 · 去练一练生成画像</p>';
         return;
       }
       const rank = ['01', '02', '03'];

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.core.llm_config import LLMConfig, require_llm_config
 from app.core.logger import get_logger
+from app.knowledge.majors import MAJORS
 from app.services.graph_service import get_graph
 from app.services.llm_service import LLMService
 
@@ -86,10 +87,18 @@ def _scope_label(scope: str) -> str:
 
 
 def _safe_prereq_names(concept_id: str) -> str:
+    """按 concept_id 在各专业知识图谱中查找所属专业，返回最多 3 个前置知识点。
+
+    个人练习可能来自任意已选专业，不能固定用计算机图谱查前置关系。
+    """
     try:
-        graph = get_graph()
-        ups = graph.get_upstream(concept_id)[:3]
-        return "、".join((n.get("name") or n.get("id") or "") for n in ups if n)
+        for major in MAJORS.values():
+            graph = get_graph(major.id)
+            if graph.get_node(concept_id) is None:
+                continue
+            ups = graph.get_upstream(concept_id)[:3]
+            return "、".join((n.get("name") or n.get("id") or "") for n in ups if n)
+        return ""
     except Exception:
         return ""
 

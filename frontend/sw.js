@@ -5,7 +5,7 @@
  * - HTML / CSS / 业务 JS 走网络优先，失败回退缓存，保证改完刷新即生效；
  * - 仅 GET、同源、/static 范围，不缓存任何 API 响应（对话与 Key 不落缓存）。
  */
-const CACHE = 'cm-static-v4';
+const CACHE = 'cm-static-v5';
 const PRECACHE = [
   '/static/index.html',
   '/static/css/theme.css',
