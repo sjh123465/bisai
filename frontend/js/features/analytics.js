@@ -14,11 +14,6 @@ import {
   loadProfile,
 } from '../core/localStore.js';
 
-    // 如果图谱已加载过，直接高亮；否则等加载完
-      // 先尝试点击/定位已渲染节点
-        // 滚动视图定位（用 viewBox）
-        // 没找到就刷新图谱再试
-
   // ---------- 学情仪表盘 ----------
   let radarChart, heatmapChart;
 
@@ -166,6 +161,7 @@ import {
     }
 
     // 教师视角：班级/作业数据由 classroom 模块加载，之后回调本模块渲染图表
+    loadEvalSummary();
     window.loadTeacherClasses?.();
   }
 
@@ -240,14 +236,15 @@ import {
   async function loadEvalSummary() {
     const box = document.getElementById('eval-summary');
     if (!box || _evalLoaded) return;
-    _evalLoaded = true;
     try {
       const resp = await fetch('/api/knowledge/eval/summary');
       const data = await resp.json();
       if (!data.available) {
+        _evalLoaded = true;
         box.innerHTML = '尚未运行评测；执行 <code>python scripts/eval_retrieval.py</code> 生成摘要。';
         return;
       }
+      _evalLoaded = true;
       const when = data.updated_at ? new Date(data.updated_at).toLocaleString('zh-CN') : '—';
       box.innerHTML = `Recall@5 <b class="text-emerald-300">${(Number(data.recall_at_5) * 100).toFixed(1)}%</b>`
         + ` · MRR <b class="text-slate-200">${data.mrr ?? '—'}</b>`

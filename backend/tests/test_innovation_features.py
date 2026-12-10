@@ -18,6 +18,12 @@ def test_citation_meta_detects_markers_and_graph_links():
     empty = _citation_meta("这段回答没有任何标注。", [{"name": "知识库"}])
     assert empty["grounded"] is False
 
+    # 超出实际来源编号的标注不算有效引用，避免模型编造来源
+    out_of_range = _citation_meta("见 [片段9]。", [{"name": "知识库"}])
+    assert out_of_range["markers"] == 0
+    assert out_of_range["invalid_markers"] == 1
+    assert out_of_range["grounded"] is False
+
 
 def test_knowledge_gaps_endpoint_marks_missing_prerequisite(client, monkeypatch):
     def fake_find(concept_id, _majors=None):

@@ -53,17 +53,22 @@ class ChatRequest(BaseModel):
 
 _CITATION_RE = re.compile(r"\[(?:片段|来源)\s*(\d+)\]")
 _GRAPH_LINK_RE = re.compile(r"\(graph:[^)]+\)")
+# 单次检索最多向模型展示的教材片段数（agent 侧 max_chunks=5），引用编号不得超过它
+_MAX_CITATION_INDEX = 5
 
 
 def _citation_meta(text: str, source_items: list[dict]) -> dict:
-    """确定性引用校验：统计教材片段标注与图谱链接，不做额外的 LLM 调用。"""
+    """确定性引用校验：只统计有实际检索来源且编号合理的标注，不做额外的 LLM 调用。"""
     markers = sorted({int(n) for n in _CITATION_RE.findall(text)})
+    # 没有任何检索来源时，正文中的片段编号视为模型编造；有来源时编号需在展示范围内
+    valid_markers = [n for n in markers if source_items and 1 <= n <= _MAX_CITATION_INDEX]
     graph_links = len(_GRAPH_LINK_RE.findall(text))
     return {
         "sources": len(source_items),
-        "markers": len(markers),
+        "markers": len(valid_markers),
+        "invalid_markers": len(markers) - len(valid_markers),
         "graph_links": graph_links,
-        "grounded": bool(markers or graph_links),
+        "grounded": bool(valid_markers or graph_links),
     }
 
 

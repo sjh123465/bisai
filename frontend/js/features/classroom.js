@@ -56,6 +56,8 @@ function updateRoleUI() {
   });
   const studentBox = document.getElementById('student-assignments-box');
   if (studentBox) studentBox.classList.toggle('hidden', teacher);
+  // 角色切换时立即收起学生缺口卡，避免教师视角短暂显示上一账号内容
+  document.getElementById('student-gap-box')?.classList.toggle('hidden', teacher);
   const profileBtn = document.getElementById('student-profile-btn');
   if (profileBtn) profileBtn.classList.toggle('hidden', teacher);
   // 教师不能打开学生作答入口
@@ -207,6 +209,9 @@ function openCreateAssignment() {
   const modal = document.getElementById('assignment-create-modal');
   if (!modal) return;
   _clearMsg('assignment-create-msg');
+  // 普通「布置统一作业」入口不继承上一次的缺口定向状态
+  window.__assignFocus = null;
+  document.getElementById('assign-focus-hint')?.classList.add('hidden');
   const title = document.getElementById('assign-title');
   if (title) title.value = '';
   const due = document.getElementById('assign-due');
@@ -246,8 +251,11 @@ function closeCreateAssignment() {
 
 /** 从教师知识缺口地图发起定向作业：预选专业并围绕缺失知识点出题。 */
 function openGapAssignment(conceptId, major, conceptName) {
-  window.__assignFocus = { conceptId, major, name: conceptName };
   openCreateAssignment();
+  const modal = document.getElementById('assignment-create-modal');
+  // 未配置模型 / 无班级时 openCreateAssignment 会中断，此时不保留定向状态
+  if (!modal || modal.classList.contains('hidden')) return;
+  window.__assignFocus = { conceptId, major, name: conceptName };
   const hint = document.getElementById('assign-focus-hint');
   if (hint) {
     hint.textContent = `定向补练：${conceptName} · 将围绕该知识点生成作业`;
