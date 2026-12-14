@@ -24,6 +24,7 @@ import {
 import './features/settings.js';
 import './features/books.js';
 import './features/classroom.js';
+import './features/org.js';
 import './features/profile.js';
 import { loadGraph } from './features/graph.js';
 import { loadTeacher } from './features/analytics.js';
@@ -61,14 +62,62 @@ function toggleTheme() {
 applyTheme(_preferredTheme());
 window.toggleTheme = toggleTheme;
 
-// 苏格拉底引导开关：只存浏览器，请求时通过 mode 字段传给后端
+// 教学交互模式：直接讲解 / 苏格拉底阶梯 / 教回模式，只存浏览器
 const _socraticToggle = document.getElementById('socratic-toggle');
+const _teachbackToggle = document.getElementById('teachback-toggle');
+const _hintGroup = document.getElementById('hint-level-group');
+
+function refreshChatModeUI() {
+  const socratic = !!_socraticToggle?.checked;
+  _hintGroup?.classList.toggle('hidden', !socratic);
+  _hintGroup?.classList.toggle('flex', socratic);
+  const level = Number(localStorage.getItem('cm_hint_level') || 1);
+  document.querySelectorAll('.hint-chip').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.hint) === level);
+  });
+}
+
+function currentChatMode() {
+  if (_teachbackToggle?.checked) return 'teach_back';
+  if (_socraticToggle?.checked) return 'socratic';
+  return 'direct';
+}
+
+function currentHintLevel() {
+  return Number(localStorage.getItem('cm_hint_level') || 1);
+}
+
+function setHintLevel(level) {
+  const n = Math.min(4, Math.max(1, Number(level) || 1));
+  localStorage.setItem('cm_hint_level', String(n));
+  refreshChatModeUI();
+}
+
 if (_socraticToggle) {
   _socraticToggle.checked = localStorage.getItem('cm_socratic') === '1';
   _socraticToggle.addEventListener('change', () => {
     localStorage.setItem('cm_socratic', _socraticToggle.checked ? '1' : '0');
+    if (_socraticToggle.checked && _teachbackToggle) {
+      _teachbackToggle.checked = false;
+      localStorage.setItem('cm_teachback', '0');
+    }
+    refreshChatModeUI();
   });
 }
+
+if (_teachbackToggle) {
+  _teachbackToggle.checked = localStorage.getItem('cm_teachback') === '1';
+  _teachbackToggle.addEventListener('change', () => {
+    localStorage.setItem('cm_teachback', _teachbackToggle.checked ? '1' : '0');
+    if (_teachbackToggle.checked && _socraticToggle) {
+      _socraticToggle.checked = false;
+      localStorage.setItem('cm_socratic', '0');
+    }
+    refreshChatModeUI();
+  });
+}
+refreshChatModeUI();
+Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel });
 
   marked.setOptions({
     breaks: true,

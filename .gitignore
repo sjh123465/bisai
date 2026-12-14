@@ -29,3 +29,10 @@ logs/
 
 # Node 工具链（仅用于 ESLint / Prettier / 类型检查，运行时不依赖）
 node_modules/
+
+# 构建与测试产物（可重新生成，不提交）
+frontend/dist/
+.lighthouseci/
+reports/
+test-results/
+playwright-report/

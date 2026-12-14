@@ -1027,6 +1027,73 @@ textarea[id^="code_"]::placeholder { color: var(--code-muted) !important; }
 .graph-detail p { font-size: 12px; color: var(--ink-secondary); line-height: 1.7; }
 .graph-detail .graph-actions { display: flex; gap: 8px; margin-top: 8px; }
 
+/* 图谱学习画布：微讲解 → 练一题 → 缺口 → 补练，不离开图谱 Tab */
+.graph-canvas {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+}
+.graph-canvas-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.graph-canvas-head strong { font-family: var(--font-serif); font-size: 14px; }
+.canvas-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 900px) {
+  .canvas-grid { grid-template-columns: 1fr; }
+}
+.canvas-step {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--paper);
+}
+.canvas-step-title {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-tertiary);
+}
+.canvas-step-title span { font-family: var(--font-serif); color: var(--accent); }
+.canvas-step p { font-size: 12px; line-height: 1.7; color: var(--ink-secondary); }
+.canvas-options { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.canvas-option {
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.canvas-option:hover { border-color: var(--accent); }
+.canvas-option.selected { border-color: var(--accent); background: rgba(168, 68, 46, 0.08); }
+.canvas-option:disabled { cursor: default; }
+
+.hint-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 10px;
+  color: var(--ink-tertiary);
+  cursor: pointer;
+}
+.hint-chip:hover { border-color: var(--accent); color: var(--accent); }
+.hint-chip.active { border-color: var(--accent); color: var(--accent); background: rgba(168, 68, 46, 0.08); }
+
 .code-panel { flex: none; border-top: 1px solid var(--line); }
 .code-panel-head {
   display: flex;

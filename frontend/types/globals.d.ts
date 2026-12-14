@@ -36,3 +36,4 @@ declare const hljs: any;
 declare const echarts: any;
 declare const DOMPurify: any;
 declare const tailwind: any;
+declare const renderMathInElement: any;

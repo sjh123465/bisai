@@ -56,4 +56,35 @@ jobs:
       - run: npm run typecheck
       - run: npm run format:check
       - run: npm run test:unit
+      - name: 生产构建（Vite，分包 + 压缩）
+        run: npm run build:prod
       - run: npm audit --audit-level=high
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install backend deps
+        run: pip install -r backend/requirements.txt
+      - name: Cache FastEmbed model
+        uses: actions/cache@v4
+        with:
+          path: backend/data/models
+          key: fastembed-bge-small-zh-v1.5-v1
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: E2E（零构建前端 + 真实后端）
+        run: npm run test:e2e
+      - name: Lighthouse 基线（告警不阻断）
+        continue-on-error: true
+        run: npm run test:lighthouse

@@ -162,6 +162,7 @@ import {
 
     // 教师视角：班级/作业数据由 classroom 模块加载，之后回调本模块渲染图表
     loadEvalSummary();
+    loadEvalAblation();
     window.loadTeacherClasses?.();
   }
 
@@ -198,6 +199,7 @@ import {
     renderTeacherGapMap(data.gap_map || []);
     document.getElementById('student-gap-box')?.classList.add('hidden');
     loadEvalSummary();
+    loadEvalAblation();
     window.__teacherDashboard = data;
     window.__teacherClassId = data.class?.id || window.__teacherClassId;
     window.refreshDashboard?.();
@@ -231,6 +233,7 @@ import {
   }
 
   let _evalLoaded = false;
+  let _ablationLoaded = false;
 
   /** 检索评测摘要：由 scripts/eval_retrieval.py 写入，教师端展示。 */
   async function loadEvalSummary() {
@@ -251,6 +254,42 @@ import {
         + ` · 用例 ${data.total ?? '—'} · ${when}`;
     } catch (e) {
       box.textContent = '评测摘要加载失败';
+    }
+  }
+
+  /** 检索消融：纯向量 / +图谱 / +词法 / 完整链路，由 scripts/eval_ablation.py 写入。 */
+  async function loadEvalAblation() {
+    const box = document.getElementById('eval-ablation');
+    if (!box || _ablationLoaded) return;
+    try {
+      const resp = await fetch('/api/knowledge/eval/ablation');
+      const data = await resp.json();
+      if (!data.available || !data.modes) {
+        _ablationLoaded = true;
+        box.innerHTML = '尚未运行消融评测；执行 <code>python scripts/eval_ablation.py</code> 生成链路对比。';
+        return;
+      }
+      _ablationLoaded = true;
+      const rows = Object.values(data.modes);
+      const total = data.modes.vector?.total ?? rows[0]?.total ?? 0;
+      const base = Number(data.modes.vector?.recall_at_5) || 0;
+      const best = Math.max(...rows.map(r => Number(r.recall_at_5) || 0), 0.01);
+      box.innerHTML = rows.map(r => {
+        const recall = Number(r.recall_at_5) || 0;
+        const pct = (recall * 100).toFixed(1);
+        const delta = base ? ` (+${((recall - base) * 100).toFixed(1)}pt)` : '';
+        return `
+          <div class="py-1">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span class="text-[11px] text-slate-300">${escapeHtml(r.label || '')}</span>
+              <span class="text-[11px] text-slate-400">${pct}%${delta} · MRR ${r.mrr ?? '—'}</span>
+            </div>
+            <div class="wrong-bar"><span style="width:${Math.max(4, recall / best * 100)}%"></span></div>
+          </div>`;
+      }).join('')
+        + `<p class="text-[10px] text-slate-500 mt-1">Recall@5 · ${total} 条自然语言问句 · 无外部 Key 的本地链路</p>`;
+    } catch (e) {
+      box.textContent = '消融数据加载失败';
     }
   }
 

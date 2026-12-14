@@ -16,6 +16,7 @@ from app.services.graph_service import KnowledgeGraph, get_graph
 router = APIRouter(prefix="/api/knowledge", tags=["知识图谱"])
 
 _EVAL_FILE = Path(__file__).resolve().parents[2] / "data" / "eval_summary.json"
+_ABLATION_FILE = Path(__file__).resolve().parents[2] / "data" / "eval_ablation.json"
 
 
 class MajorInfo(BaseModel):
@@ -169,6 +170,18 @@ async def eval_summary():
         return {"available": False}
     try:
         data = json.loads(_EVAL_FILE.read_text(encoding="utf-8"))
+        return {"available": True, **data}
+    except (OSError, json.JSONDecodeError):
+        return {"available": False}
+
+
+@router.get("/eval/ablation")
+async def eval_ablation():
+    """返回检索消融结果（向量/图谱/词法/完整链路）；未运行过时 available=false。"""
+    if not _ABLATION_FILE.exists():
+        return {"available": False}
+    try:
+        data = json.loads(_ABLATION_FILE.read_text(encoding="utf-8"))
         return {"available": True, **data}
     except (OSError, json.JSONDecodeError):
         return {"available": False}

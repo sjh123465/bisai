@@ -127,14 +127,18 @@
 </script>
 
 <!-- Markdown 渲染 + XSS 消毒 + 代码高亮（本地，失败回落 CDN） -->
-<script src="./vendor/marked.min.js"
+<script defer src="./vendor/marked.min.js"
         onerror="this.onerror=null;this.src='https://cdn.staticfile.org/marked/12.0.2/marked.min.js'"></script>
-<script src="./vendor/purify.min.js"
+<script defer src="./vendor/purify.min.js"
         onerror="this.onerror=null;this.src='https://cdn.staticfile.org/dompurify/3.0.8/purify.min.js'"></script>
-<script src="./vendor/highlight.min.js"
+<script defer src="./vendor/highlight.min.js"
         onerror="this.onerror=null;this.src='https://cdn.staticfile.org/highlight.js/11.9.0/highlight.min.js'"></script>
-<script src="./vendor/python.min.js"></script>
-<script src="./vendor/java.min.js"></script>
+<script defer src="./vendor/python.min.js"></script>
+<script defer src="./vendor/java.min.js"></script>
+<!-- 公式渲染（KaTeX，本地字体，离线可用） -->
+<link rel="stylesheet" href="./vendor/katex/katex.min.css">
+<script defer src="./vendor/katex/katex.min.js"></script>
+<script defer src="./vendor/katex/auto-render.min.js"></script>
 
 <!-- 设计系统 -->
 <link rel="stylesheet" href="./css/theme.css">
@@ -209,6 +213,9 @@
           <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-book"></use></svg>
           <span>知识库</span>
           <span id="books-count" class="books-count hidden">0</span>
+        </button>
+        <button id="btn-org" onclick="openOrg()" title="机构版：席位、用量与试点报告（演示数据）" class="btn btn-ghost btn-sm">
+          <span>机构版</span>
         </button>
         <button id="btn-settings" onclick="openSettings()" title="配置你自己的远程 API Key（只保存在浏览器）" class="btn btn-ghost btn-sm">
           <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-settings"></use></svg>
@@ -307,11 +314,24 @@
           <button onclick="sendQuick('帮我对比两个容易混淆的概念。')" class="quick-chip">易混概念</button>
           <button onclick="sendQuick('教我如何从基础到进阶学习当前专业。')" class="quick-chip">学习路径</button>
           <button onclick="sendQuick('出一道当前知识范围的题，并给出提示。')" class="quick-chip">出题练习</button>
-          <label class="flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer ml-auto" title="导师先提问引导，再逐步给提示">
+          <div class="flex flex-wrap items-center gap-2 ml-auto">
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer" title="导师先提问引导，再逐步给提示">
             <input id="socratic-toggle" type="checkbox" style="accent-color:#A8442E">
             <span>苏格拉底引导</span>
           </label>
-          <button onclick="clearChatUI()" class="tool-link ml-auto">
+          <span id="hint-level-group" class="hidden items-center gap-1">
+            <span class="text-[10px] text-slate-500">阶梯</span>
+            <button class="hint-chip" data-hint="1" onclick="setHintLevel(1)">追问</button>
+            <button class="hint-chip" data-hint="2" onclick="setHintLevel(2)">提示</button>
+            <button class="hint-chip" data-hint="3" onclick="setHintLevel(3)">反例</button>
+            <button class="hint-chip" data-hint="4" onclick="setHintLevel(4)">总结</button>
+          </span>
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer" title="你来讲，AI 只指出漏洞与追问">
+            <input id="teachback-toggle" type="checkbox" style="accent-color:#A8442E">
+            <span>教回模式</span>
+          </label>
+          </div>
+          <button onclick="clearChatUI()" class="tool-link">
             <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-trash"></use></svg>清空对话
           </button>
         </div>
@@ -457,6 +477,16 @@
       <div id="graph-tooltip" class="graph-tooltip hidden pointer-events-none"></div>
       <svg id="graph-svg" width="100%" aria-label="知识图谱"></svg>
       <div id="graph-detail" class="graph-detail hidden" role="status" aria-live="polite"></div>
+      <div id="graph-canvas" class="graph-canvas hidden" role="region" aria-label="图谱学习画布">
+        <div class="graph-canvas-head">
+          <div>
+            <div class="eyebrow">Learning canvas</div>
+            <strong id="graph-canvas-title">学习画布</strong>
+          </div>
+          <button class="tool-link" onclick="closeGraphCanvas()">收起</button>
+        </div>
+        <div id="graph-canvas-body"></div>
+      </div>
     </div>
 
     <!-- ==================== 学情 ==================== -->
@@ -534,6 +564,7 @@
       <div id="eval-summary-box" class="teacher-only hidden section-block">
         <div class="chart-title">检索评测 · 最近一次运行</div>
         <div id="eval-summary" class="text-xs text-slate-400">加载中...</div>
+        <div id="eval-ablation" class="mt-3 text-xs text-slate-400">加载中...</div>
       </div>
 
       <div class="section-block">
@@ -768,6 +799,26 @@
 </div>
 
 <!-- ============ 模型设置弹窗 ============ -->
+<!-- ============ 机构版演示弹窗 ============ -->
+<div id="org-modal" class="modal-overlay hidden" style="z-index:125" onclick="if(event.target===this)closeOrg()">
+  <div class="modal-panel modal-lg" role="dialog" aria-modal="true" aria-labelledby="org-modal-title">
+    <div class="modal-head">
+      <div>
+        <h2 class="modal-title" id="org-modal-title">机构版 · 采购与试点视图</h2>
+        <p class="modal-sub">演示数据，不连接真实计费；用于说明学校侧的席位、用量与效果报告。</p>
+      </div>
+      <button onclick="closeOrg()" class="modal-close" aria-label="关闭">
+        <svg class="cm-icon cm-icon-lg" aria-hidden="true"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div id="org-summary" class="space-y-3"></div>
+    <div class="modal-actions">
+      <button onclick="exportOrgReport()" class="btn btn-ghost btn-sm">导出试点报告（Markdown）</button>
+      <button onclick="closeOrg()" class="btn btn-primary btn-sm">关闭</button>
+    </div>
+  </div>
+</div>
+
 <div id="settings-modal" class="modal-overlay hidden" style="z-index:120" onclick="if(event.target===this)closeSettings()">
   <div class="modal-panel modal-md">
     <div class="modal-head">

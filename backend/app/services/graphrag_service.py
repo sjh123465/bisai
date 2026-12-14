@@ -49,15 +49,25 @@ class GraphRAGService:
         vector_top_k: int = 5,
         node_top_k: int = 5,
         config: Optional[LLMConfig] = None,
+        mode: str = "full",
     ) -> dict:
         """
         混合检索 + Reranker：
         1. 图谱节点模糊匹配 → 多跳邻居
         2. 向量粗检索 Top-K
         3. Reranker 重排序：有智谱 Key 用 embedding-3，否则规则
+
+        mode 仅用于评测消融，不影响默认链路：
+        - vector：只用向量
+        - vector_graph：向量 + 图谱扩展（不重排）
+        - vector_graph_lexical：向量 + 图谱扩展 + 词法重排（不加图谱权重）
+        - full：完整混合重排
         """
+        if mode not in ("vector", "vector_graph", "vector_graph_lexical", "full"):
+            mode = "full"
+
         # 1. 图谱检索（对比类问句会拆成多实体分别召回）
-        matched_nodes = self._match_nodes(query, top_k=node_top_k)
+        matched_nodes = [] if mode == "vector" else self._match_nodes(query, top_k=node_top_k)
         graph_context = []
         seen_ids = set()
         for node in matched_nodes:
@@ -78,6 +88,8 @@ class GraphRAGService:
         # 自然语言长问句往往匹配不到节点名（如「最坏 O(n²)」），但向量片段带有 chapter，
         # 可据此把对应知识点及其邻居补进图谱上下文，避免 GraphRAG 退化成纯向量检索。
         for chunk in vector_results:
+            if mode == "vector":
+                break
             node_id = (chunk.get("metadata") or {}).get("chapter")
             if not node_id or node_id in seen_ids:
                 continue
@@ -98,7 +110,7 @@ class GraphRAGService:
             downstream_map[node["id"]] = self.graph.get_downstream(node["id"])
 
         # 3. Reranker
-        vector_results = await self._rerank(query, vector_results, config)
+        vector_results = await self._rerank(query, vector_results, config, mode)
 
         return {
             "query": query,
@@ -128,14 +140,18 @@ class GraphRAGService:
         return nodes
 
     async def _rerank(
-        self, query: str, candidates: list[dict], config: Optional[LLMConfig]
+        self,
+        query: str,
+        candidates: list[dict],
+        config: Optional[LLMConfig],
+        mode: str = "full",
     ) -> list[dict]:
         """对向量候选重排序。优先用 embedding-3，失败则规则。"""
-        if len(candidates) <= 1:
+        if len(candidates) <= 1 or mode in ("vector", "vector_graph"):
             return candidates
 
-        # 尝试 embedding-3 重排
-        if config:
+        # 尝试 embedding-3 重排（仅完整链路，避免评测消融引入外部变量）
+        if config and mode == "full":
             texts = [c["text"] for c in candidates]
             scores = await cosine_sim_remote(query, texts, config)
             if scores and len(scores) == len(candidates):
@@ -147,8 +163,10 @@ class GraphRAGService:
                 logger.info(f"🔁 Hybrid Reranker(embedding-3+lexical): {len(candidates)} 候选已重排")
                 return [c for c, _ in reranked]
 
-        # 规则重排：向量相似度 0.65 + 词法相关度 0.35；图谱节点匹配再加权
-        graph_ids = set(n["id"] for n in self._match_nodes(query, top_k=5))
+        # 规则重排：向量相似度 0.65 + 词法相关度 0.35；完整链路再叠加图谱节点权重
+        graph_ids = set() if mode == "vector_graph_lexical" else set(
+            n["id"] for n in self._match_nodes(query, top_k=5)
+        )
         scored = []
         for c in candidates:
             dist = c.get("distance", 1.0)

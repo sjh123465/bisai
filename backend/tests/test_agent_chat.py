@@ -115,6 +115,24 @@ def test_empty_final_content_falls_back_to_stream_without_appending_assistant():
     assert fake.stream_calls[0][-1]["role"] == "user"
 
 
+def test_socratic_hint_level_and_teach_back_prompts():
+    fake = _FakeLLM([_final("第 3 级提示：先想想不成立的情况。")])
+    agent = _agent_with(fake)
+    asyncio.run(_collect(agent.chat_stream("讲讲快速排序", mode="socratic", hint_level=3)))
+
+    system = fake.chat_calls[0][0]["content"]
+    assert "第 3 级" in system
+    assert "反例" in system
+
+    fake2 = _FakeLLM([_final("你讲对了分区思路。")])
+    agent2 = _agent_with(fake2)
+    asyncio.run(_collect(agent2.chat_stream("我来讲讲快速排序", mode="teach_back")))
+
+    system2 = fake2.chat_calls[0][0]["content"]
+    assert "教回模式" in system2
+    assert "这里有个漏洞" in system2
+
+
 def test_collect_sources_dedupes_and_keeps_names():
     chunks = [
         SimpleNamespace(source_name="高等数学", source_type="major",

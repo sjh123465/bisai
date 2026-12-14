@@ -3,11 +3,19 @@
  * @module features/graph
  */
 import { API } from '../core/env.js';
-import { escapeHtml, jsStr } from '../core/render.js';
+import { escapeHtml, jsStr, mdSafe } from '../core/render.js';
 import { getKnowledgeScope } from '../core/knowledgeScope.js';
-import { getMastery, getWrongCounts } from '../core/localStore.js';
+import { getMastery, getWrongCounts, recordAnswer } from '../core/localStore.js';
 import { getCache, setCache } from '../core/idb.js';
-import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/localAi.js';
+import { hasLLMSettings } from '../core/llmSettings.js';
+import { showToast } from '../components/ui.js';
+
+// 端侧语义检索按需加载：不进主包，开启时再拉取 Transformers.js 适配层
+let _localAiModule = null;
+async function loadLocalAi() {
+  if (!_localAiModule) _localAiModule = await import('../core/localAi.js');
+  return _localAiModule;
+}
 
   // ---------- 知识图谱可视化（力导向布局） ----------
   let graphData = null;
@@ -543,8 +551,9 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
         ${down.length ? `<p class="footnote">后继：${down.join('、')}</p>` : ''}
         <div class="graph-actions">
           <button class="btn btn-ghost btn-sm" onclick="sendQuick(${jsStr(ask)})">结合图谱提问</button>
-          <button class="btn btn-primary btn-sm"
+          <button class="btn btn-ghost btn-sm"
             onclick="quickExam(${jsStr(node.id)},${jsStr(graphMajor === 'cs' ? '编程题' : '任意题型')})">练一题</button>
+          <button class="btn btn-primary btn-sm" onclick="openGraphCanvas(${jsStr(node.id)})">进入学习画布</button>
         </div>`;
     } catch (e) {
       box.innerHTML = `<p class="footnote">详情加载失败：${escapeHtml(e.message)}</p>`;
@@ -553,6 +562,250 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
 
   function hideGraphDetail() {
     document.getElementById('graph-detail')?.classList.add('hidden');
+  }
+
+  // ---------- 图谱学习画布：微讲解 → 练一题 → 缺口 → 补练 ----------
+  let canvasNode = null;
+  let canvasQuestion = null;
+  let canvasAnswered = false;
+  let _canvasToken = 0;
+
+  function _canvasEl() { return document.getElementById('graph-canvas'); }
+
+  function openGraphCanvas(nodeId) {
+    const node = (graphData?.nodes || []).find(n => n.id === nodeId);
+    if (!node) {
+      showToast('图谱数据尚未加载，请稍后重试', 'info');
+      return;
+    }
+    canvasNode = { id: node.id, name: node.name || node.id, category: node.category || 'concept' };
+    canvasQuestion = null;
+    canvasAnswered = false;
+    _canvasEl()?.classList.remove('hidden');
+    renderGraphCanvas();
+    _canvasEl()?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function closeGraphCanvas() {
+    _canvasEl()?.classList.add('hidden');
+    canvasNode = null;
+    canvasQuestion = null;
+    canvasAnswered = false;
+  }
+
+  /** 渲染学习画布：节点描述 + 前置掌握情况 + 出题入口，全部留在图谱 Tab 内。 */
+  async function renderGraphCanvas() {
+    const body = document.getElementById('graph-canvas-body');
+    if (!body || !canvasNode) return;
+    const node = canvasNode;
+    const title = document.getElementById('graph-canvas-title');
+    if (title) title.textContent = node.name;
+    const token = ++_canvasToken;
+    body.innerHTML = '<p class="footnote">正在读取节点与前置关系…</p>';
+
+    let info = {};
+    let upstream = [];
+    let downstream = [];
+    try {
+      const resp = await fetch(
+        `${API}/knowledge/node/${encodeURIComponent(node.id)}?major=${encodeURIComponent(graphMajor)}`
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        info = data.node || {};
+        upstream = Array.isArray(data.upstream) ? data.upstream : [];
+        downstream = Array.isArray(data.downstream) ? data.downstream : [];
+      }
+    } catch (_) {
+      // 详情接口失败时退回本地图谱边，画布仍可使用
+    }
+    if (token !== _canvasToken || !canvasNode || canvasNode.id !== node.id) return;
+
+    if (!upstream.length && graphData) {
+      const byId = Object.fromEntries((graphData.nodes || []).map(n => [n.id, n]));
+      upstream = (graphData.edges || [])
+        .filter(e => e.target === node.id)
+        .map(e => byId[e.source])
+        .filter(Boolean);
+    }
+
+    const mastery = getMastery();
+    const chips = upstream.map(p => {
+      const score = mastery[p.id];
+      const missing = score === undefined || score === null || score < 0.6;
+      const label = `${escapeHtml(p.name || p.id)}${missing ? ' · 缺失' : ` · ${Math.round(score * 100)}%`}`;
+      return `
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="tag ${missing ? 'tag-warning' : ''}">${label}</span>
+          <button class="tool-link" onclick="graphCanvasPractice(${jsStr(p.id)})">补练</button>
+          <button class="tool-link" onclick="focusGraphNode(${jsStr(p.id)})">定位</button>
+        </div>`;
+    }).join('');
+    const desc = String(info.description || '').trim();
+    const category = categoryLabels[info.category || node.category] || '';
+
+    body.innerHTML = `
+      <div class="canvas-grid">
+        <div class="canvas-step">
+          <div class="canvas-step-title"><span>01</span>微讲解</div>
+          <p>${escapeHtml(desc || '该节点暂无描述，可直接让 AI 用三句话讲清。')}</p>
+          <div class="flex flex-wrap gap-2 mt-2">
+            <button class="btn btn-ghost btn-xs" onclick="graphCanvasExplain()">AI 三句话讲解</button>
+          </div>
+          <div id="canvas-explain-ai" class="footnote mt-2"></div>
+        </div>
+        <div class="canvas-step">
+          <div class="canvas-step-title"><span>02</span>练一题</div>
+          <p class="footnote">${escapeHtml(category)} · 答完立即判分并更新本地掌握度</p>
+          <div id="canvas-question" class="mt-2">
+            <button class="btn btn-primary btn-xs" onclick="graphCanvasPractice()">生成一道选择题</button>
+          </div>
+        </div>
+        <div class="canvas-step" id="canvas-gap-step">
+          <div class="canvas-step-title"><span>03</span>缺口与补练</div>
+          ${chips ? `<div class="space-y-2">${chips}</div>` : '<p class="footnote">该节点暂无前置关系；练完仍不稳可继续练当前知识点。</p>'}
+          ${downstream.length ? `<p class="footnote mt-2">后继：${downstream.slice(0, 3).map(d =>
+            `<button class="tool-link" onclick="openGraphCanvas(${jsStr(d.id)})">${escapeHtml(d.name || d.id)}</button>`
+          ).join('、')}</p>` : ''}
+        </div>
+      </div>`;
+  }
+
+  async function graphCanvasExplain() {
+    if (!canvasNode) return;
+    if (!hasLLMSettings()) {
+      window.requireLLMConfigured?.();
+      return;
+    }
+    const box = document.getElementById('canvas-explain-ai');
+    if (!box) return;
+    box.textContent = 'AI 正在组织三句话讲解…';
+    try {
+      const resp = await fetch(API + '/chat/quick', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: `请用 3 句话讲清「${canvasNode.name}」：它是什么、为什么重要、一个常见误区。不要展开长文。`,
+          majors: [graphMajor],
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || ('HTTP ' + resp.status));
+      box.innerHTML = mdSafe(data.answer || '（未返回内容）');
+    } catch (e) {
+      box.textContent = '讲解失败：' + (e.message || e);
+    }
+  }
+
+  /** 生成一道选择题；传入 nodeId 时先切换画布节点（用于补练前置）。 */
+  async function graphCanvasPractice(nodeId) {
+    if (nodeId && (!canvasNode || canvasNode.id !== nodeId)) {
+      const node = (graphData?.nodes || []).find(n => n.id === nodeId);
+      if (node) {
+        canvasNode = { id: node.id, name: node.name || node.id, category: node.category || 'concept' };
+        canvasQuestion = null;
+        canvasAnswered = false;
+        renderGraphCanvas();
+      }
+    }
+    if (!canvasNode) return;
+    if (!hasLLMSettings()) {
+      window.requireLLMConfigured?.();
+      return;
+    }
+    const box = document.getElementById('canvas-question');
+    if (!box) return;
+    box.innerHTML = '<p class="footnote">AI 正在出题…</p>';
+    try {
+      const resp = await fetch(API + '/exam/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          concept: canvasNode.name,
+          qtype: 'choice',
+          difficulty: 'medium',
+          major: graphMajor,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.question) {
+        throw new Error(data.error || data.detail || 'AI 未返回有效题目');
+      }
+      canvasQuestion = data.question;
+      canvasAnswered = false;
+      renderCanvasQuestion(canvasQuestion);
+    } catch (e) {
+      box.innerHTML = `<p class="msg-err">出题失败：${escapeHtml(e.message || String(e))}</p>`;
+    }
+  }
+
+  function renderCanvasQuestion(q) {
+    const box = document.getElementById('canvas-question');
+    if (!box) return;
+    const options = Array.isArray(q.options) ? q.options : [];
+    let controls = '';
+    if (q.type === 'choice' && options.length) {
+      controls = `<div class="canvas-options">${options.map((o, i) => {
+        const raw = String(o);
+        const display = /^\s*[A-Ha-h]\s*[.、:：)]/.test(raw)
+          ? raw
+          : String.fromCharCode(65 + i) + '. ' + raw;
+        return `<button class="canvas-option" onclick="graphCanvasAnswer(${jsStr(display)}, this)">${escapeHtml(display)}</button>`;
+      }).join('')}</div>`;
+    } else if (q.type === 'judge') {
+      controls = `<div class="canvas-options">
+        <button class="canvas-option" onclick="graphCanvasAnswer('正确', this)">正确</button>
+        <button class="canvas-option" onclick="graphCanvasAnswer('错误', this)">错误</button>
+      </div>`;
+    } else {
+      controls = '<p class="footnote">这道题不是选择题，请到「练一练」提交；画布可先继续补前置。</p>';
+    }
+    box.innerHTML = `
+      <p class="text-xs text-slate-200 leading-relaxed">${mdSafe(q.question || '（题干为空）')}</p>
+      ${controls}
+      <div id="canvas-answer-result" class="mt-2"></div>
+      <button class="tool-link mt-2" onclick="graphCanvasPractice()">换一题</button>`;
+  }
+
+  async function graphCanvasAnswer(selected, btn) {
+    if (!canvasQuestion || canvasAnswered) return;
+    canvasAnswered = true;
+    if (btn instanceof HTMLElement) btn.classList.add('selected');
+    document.getElementById('canvas-question')?.querySelectorAll('.canvas-option').forEach(b => {
+      b.disabled = true;
+      b.classList.add('opacity-60');
+    });
+    const q = canvasQuestion;
+    const result = document.getElementById('canvas-answer-result');
+    if (result) result.innerHTML = '<p class="footnote">判分中…</p>';
+    try {
+      const resp = await fetch(API + '/exam/grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q, answer: String(selected) }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || ('HTTP ' + resp.status));
+      const correct = data.correct === true;
+      recordAnswer(q.concept_id || canvasNode.id, q.concept || canvasNode.name, q, selected, correct);
+      if (result) {
+        result.innerHTML = `
+          <div class="hint-box">${correct ? '✓ 通过' : '✗ 未通过'}
+            ${q.explanation ? `<p class="mt-1">${escapeHtml(q.explanation)}</p>` : ''}
+            ${data.feedback ? `<p class="mt-1">${escapeHtml(data.feedback)}</p>` : ''}
+          </div>
+          ${correct
+            ? '<button class="btn btn-ghost btn-xs mt-2" onclick="graphCanvasPractice()">再练一题</button>'
+            : '<p class="footnote mt-1">先看「缺口与补练」，补上前置再回来。</p>'}`;
+      }
+      document.getElementById('canvas-gap-step')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      window.refreshTodayStats?.();
+      window.refreshPersonalRadar?.();
+      window.loadSideWeak?.();
+    } catch (e) {
+      canvasAnswered = false;
+      if (result) result.innerHTML = `<p class="msg-err">判分失败：${escapeHtml(e.message || String(e))}</p>`;
+    }
   }
 
   /** 从边关系推导每个节点的前置知识点（边的 source → target） */
@@ -681,12 +934,18 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     el.classList.remove('hidden');
   }
 
-  function toggleLocalSemantic(on) {
+  async function toggleLocalSemantic(on) {
     _localSemanticOn = !!on;
     localStorage.setItem('cm_local_semantic', on ? '1' : '0');
     if (!on) { _localStatus(''); return; }
-    if (!isLocalAiSupported()) {
-      _localStatus('当前浏览器不支持 WebAssembly，已回退服务端检索');
+    try {
+      const { isSupported } = await loadLocalAi();
+      if (!isSupported()) {
+        _localStatus('当前浏览器不支持 WebAssembly，已回退服务端检索');
+        return;
+      }
+    } catch (_) {
+      _localStatus('端侧检索模块加载失败，已回退服务端检索');
       return;
     }
     _localStatus('已开启：首次搜索会下载端侧模型（约 24 MB）');
@@ -728,6 +987,7 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
     // 端侧模式：浏览器内向量检索；任何失败都回退到服务端，不阻塞用户
     if (_localSemanticOn && graphData && Array.isArray(graphData.nodes)) {
       try {
+        const { searchNodesLocally } = await loadLocalAi();
         const nodes = await searchNodesLocally(graphData.nodes, q, 8, _localStatus);
         _localStatus('端侧检索完成（本地模型，未上传查询）');
         _renderSearchResults(nodes, q, (n) => `相似 ${(n.score * 100).toFixed(0)}%`);
@@ -809,9 +1069,10 @@ import { isSupported as isLocalAiSupported, searchNodesLocally } from '../core/l
   window.addEventListener('cm:scope-changed', () => { refreshGraphScope(); });
 
 // 导出 + 供 HTML 内联 onclick 使用
-export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, toggleLocalSemantic, switchGraphMajor, showGraphDetail, hideGraphDetail, refreshGraphScope };
+export { loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory, resetGraphFilter, toggleLocalSemantic, switchGraphMajor, showGraphDetail, hideGraphDetail, refreshGraphScope, openGraphCanvas, closeGraphCanvas, renderGraphCanvas, graphCanvasExplain, graphCanvasPractice, graphCanvasAnswer };
 Object.assign(window, {
   loadGraph, renderGraph, graphQuickSearch, focusGraphNode, toggleGraphCategory,
   resetGraphFilter, hideGraphTooltip, toggleLocalSemantic, switchGraphMajor,
   showGraphDetail, hideGraphDetail, refreshGraphScope,
+  openGraphCanvas, closeGraphCanvas, graphCanvasExplain, graphCanvasPractice, graphCanvasAnswer,
 });

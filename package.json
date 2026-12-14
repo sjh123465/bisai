@@ -10,15 +10,24 @@
     "format": "prettier --write \"frontend/src/**/*.ts\" \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\" \"*.json\"",
     "format:check": "prettier --check \"frontend/src/**/*.ts\" \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\"",
     "build:frontend": "tsc -p frontend/tsconfig.build.json",
+    "build:prod": "vite build",
+    "preview:prod": "vite preview",
     "typecheck": "tsc -p frontend/jsconfig.json && tsc -p frontend/tsconfig.build.json --noEmit",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "serve:lighthouse": "cd backend && python -m uvicorn app.main:app --host 127.0.0.1 --port 8099",
+    "test:lighthouse": "node scripts/run-lighthouse.mjs"
   },
   "devDependencies": {
+    "@lhci/cli": "^0.15.1",
+    "@playwright/test": "^1.66.0",
     "eslint": "^9.39.5",
     "globals": "^15.15.0",
     "jsdom": "^25.0.1",
+    "katex": "^0.19.1",
     "prettier": "^3.10.2",
     "typescript": "^5.6.3",
+    "vite": "^7.3.8",
     "vitest": "^2.1.9"
   }
 }

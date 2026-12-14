@@ -182,7 +182,7 @@
       <div class="flex-1 min-w-0">
         <div class="prose-cm cm-bubble ${isStreaming ? 'typing-cursor' : ''}"></div>
       </div>
-      <span class="msg-meta">${role === 'user' ? '你' : 'CodeMentor'} · ${time} · <button onclick="copyMsg(this)">复制</button></span>
+      <span class="msg-meta">${role === 'user' ? '你' : 'CodeMentor'} · ${time} · <button onclick="copyMsg(this)">复制</button>${role === 'assistant' ? ' · <button data-tts onclick="speakMsg(this)">朗读</button>' : ''}</span>
     `;
     container.appendChild(wrap);
     // 内容用 textContent 写入，避免用户输入被当作 HTML 解析
@@ -201,6 +201,48 @@
     });
   }
 
+  /** 朗读 AI 回答：浏览器原生 TTS，不上传文本；再次点击停止。 */
+  function speakMsg(btn) {
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      btn.textContent = '当前浏览器不支持朗读';
+      setTimeout(() => btn.textContent = '朗读', 1600);
+      return;
+    }
+    const bubble = btn.closest('.chat-msg-wrap')?.querySelector('.prose-cm');
+    if (!bubble) return;
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      document.querySelectorAll('.msg-meta [data-tts]').forEach(el => { el.textContent = '朗读'; });
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(bubble.innerText.slice(0, 1200));
+    utterance.lang = 'zh-CN';
+    utterance.rate = 1;
+    utterance.onend = () => { btn.textContent = '朗读'; };
+    btn.textContent = '停止';
+    window.speechSynthesis.speak(utterance);
+  }
+
+  /** 公式渲染：KaTeX 未加载时静默跳过，不影响正文。 */
+  function renderMath(el) {
+    const renderer = window.renderMathInElement;
+    if (typeof renderer !== 'function' || !el) return;
+    try {
+      renderer(el, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '\\[', right: '\\]', display: true },
+          { left: '$', right: '$', display: false },
+          { left: '\\(', right: '\\)', display: false },
+        ],
+        throwOnError: false,
+        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+      });
+    } catch (_) {
+      // 公式语法错误时保留原文
+    }
+  }
+
   function updateMessage(wrap, content, isStreaming = false) {
     const bubble = wrap.querySelector('.prose-cm');
     if (isStreaming) {
@@ -208,6 +250,7 @@
     } else {
       bubble.classList.remove('typing-cursor');
       bubble.innerHTML = renderContent(content);
+      renderMath(bubble);
       // 仅 AI 消息在流式结束后追加渐进式操作按钮（深入了解/看代码/出题）；
       // 欢迎语、错误提示没有对应的用户提问，不显示
       const originalQuery = _extractUserQuery(wrap);
@@ -304,5 +347,5 @@
   }
 
 // 导出 + 供 HTML 内联 onclick 使用
-export { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, formatChatTime };
-Object.assign(window, { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, formatChatTime });
+export { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, speakMsg, renderMath, formatChatTime };
+Object.assign(window, { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, speakMsg, renderMath, formatChatTime });

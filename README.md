@@ -35,10 +35,11 @@
 
 - **学生知识缺口诊断**：答题后从薄弱知识点回溯图谱前置，区分“已掌握 / 缺失前置”，给出最小补救顺序，可一键补练或跳转图谱。
 - **教师班级缺口地图**：按班级作业聚合薄弱知识点与缺失前置，点「定向布置」直接围绕缺口生成下一次作业。
-- **苏格拉底引导模式**：对话输入栏可切换“先提问引导、逐步给提示”，也可切回直接讲解。
-- **图谱成为学习界面**：节点详情支持前置/后继跳转、结合图谱提问、直接练一题；答错后可一键回到图谱查看缺口。
+- **苏格拉底引导模式**：对话输入栏可切换“先提问引导、逐步给提示”，也可切回直接讲解；新增 1–4 级提示阶梯（追问 / 提示 / 反例 / 总结）与**教回模式**（学生讲、AI 只指出漏洞与追问）。
+- **图谱学习画布**：在节点详情直接进入画布，按「微讲解 → 练一题 → 缺口与补练」完成一次闭环，不跳 Tab；补练前置后返回当前节点。
 - **混合检索与引用校验**：向量 + 图谱扩展 + 中英文词法重排（RRF 思路）；回答结束返回引用覆盖元数据，前端展示“引用 N 处 / 未标注来源”提示。
-- **检索评测可视化**：`scripts/eval_retrieval.py` 生成评测摘要，教师端「学情」直接展示 Recall@5、MRR 与用例数。
+- **检索评测可视化**：`scripts/eval_retrieval.py` 生成评测摘要，教师端「学情」直接展示 Recall@5、MRR、用例数与**消融对比**（纯向量 38.1% → 图谱扩展 98.8%）。
+- **多模态与可访问**：截图由视觉模型转写公式后，聊天正文用本地 KaTeX 渲染公式；AI 回答支持浏览器原生朗读（TTS，不上传文本）。
 
 ---
 
@@ -187,7 +188,7 @@ python -m ruff check app tests scripts
 python -m pytest tests -v
 ```
 
-当前测试集 **155 项**（后端），另有前端 Vitest 13 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **157 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 4 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -198,7 +199,13 @@ npm run lint           # ESLint：0 error
 npm run typecheck      # jsconfig checkJs + TS build 配置：0 错误
 npm run format:check   # Prettier：检查 TS 源与新增组件
 npm run test:unit      # Vitest：SSE 解析、对话本地存储、知识范围弹层
+npm run build:prod     # Vite 生产构建：压缩 + 按需分包，输出 frontend/dist
+npm run test:e2e       # Playwright：首页/图谱画布/教学模式/登录 4 条 E2E
+npm run test:lighthouse # Lighthouse CI：性能/可访问性/最佳实践基线（告警）
 ```
+
+生产构建是**可选项**：默认仍直接服务 `frontend/` 的零构建 ES Modules，断网演示不依赖 Node；
+构建产物位于 `frontend/dist/`，可通过 `/static/dist/index.html` 访问，`vendor/` 会原样复制以保留离线依赖。
 
 核心模块（`env` / SSE 解析 / 对话本地存储 / 知识范围）以 TypeScript 编写，
 源码在 `frontend/src/core/`，编译产物提交到 `frontend/js/core/`；
@@ -220,6 +227,19 @@ python scripts/eval_retrieval.py
 84 条人工标注问题（CS 34 / 高数 18 / 大物 16 / 经济学 16），输出各专业 Recall@5 与 MRR（本地 bge-small + 别名/多实体召回 + 规则重排，不需要任何 API Key）。
 当前结果：**总体 Recall@5 98.8%（83/84）、MRR 0.925**；分专业为 CS 100% / 0.932、高数 94.4% / 0.880、大物 100% / 0.969、经济学 100% / 0.919。
 按专业运行：`python scripts/eval_retrieval.py --major math`。
+
+### 检索消融与效果证据
+
+```bash
+cd backend
+python scripts/eval_ablation.py          # 纯向量 / +图谱 / +词法 / 完整链路
+python scripts/simulate_learning_effect.py  # BKT 机制仿真（非真实学生实验）
+```
+
+当前消融结果（84 条自然语言问句）：纯向量 Recall@5 **38.1%** / MRR 0.381 → 向量 + 图谱扩展 **98.8%** / MRR 0.925。教师端「学情 → 检索评测」会同时展示评测摘要与消融对比。
+
+完整的评测口径、引用抽检协议、真实教学试点方案与局限说明见 [docs/eval-report.md](docs/eval-report.md)；
+市场定位、机构版定价假设与 ROI 框架见 [docs/BUSINESS.md](docs/BUSINESS.md)（页面右上角「机构版」为演示入口，不产生真实计费）。
 
 ### MCP 工具服务（可选）
 
@@ -357,12 +377,14 @@ X-LLM-Model: <可选，覆盖预设模型>
 - `majors`：专业 ID 列表（`cs` / `math` / `physics` / `econ`，可多选），缺省为 `["cs"]`
 - `book_ids`：本次使用的书籍 ID
 - `knowledge_sources`：兼容旧客户端的知识源 ID（`builtin` 会映射到 `major:cs`，`books` 为书架）
-- `mode`：`direct`（直接讲解，默认）/ `socratic`（先引导、逐步给提示）
+- `mode`：`direct`（直接讲解，默认）/ `socratic`（先引导、逐步给提示）/ `teach_back`（学生讲、AI 指漏洞）
+- `hint_level`：苏格拉底提示阶梯 1–4（追问 / 提示 / 反例 / 总结）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/knowledge/gaps` | 知识缺口诊断：提交 `concepts` / `mastery` / `majors`，返回前置掌握情况 |
 | GET | `/api/knowledge/eval/summary` | 最近一次检索评测摘要（Recall@5 / MRR / 用例数） |
+| GET | `/api/knowledge/eval/ablation` | 检索消融结果（纯向量 / 图谱 / 词法 / 完整链路） |
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -537,7 +559,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **155 个后端用例 + 13 个前端用例，全部通过**（后端约 20–40 秒，前端约 3 秒）。后端全量覆盖率实测 **68.8%**（CI 阈值 65%）。
+当前共 **157 个后端用例 + 13 个前端用例 + 4 条 E2E，全部通过**（后端约 30–40 秒，前端约 3 秒，E2E 约 20 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
 
 覆盖：
 
@@ -563,13 +585,15 @@ python -m pytest tests -v
 - 图谱写接口鉴权（游客 401 / 学生 403 / 教师可写，节点与关系分别覆盖）、专业 ID 白名单校验、对话 `majors` 参数端到端传递
 - 知识范围弹层「确认范围」按钮接线、提示与关闭行为（Vitest + jsdom）
 - 停止生成 / 参考来源 SSE 事件、图谱 ETag 条件请求、知识 API OpenAPI 响应模型
-- 全量覆盖率 68.8%（CI 阈值 65%）、ruff 与 pycodestyle 双静态检查
+- 全量覆盖率 69%（CI 阈值 65%）、ruff 与 pycodestyle 双静态检查
 - 图谱检索与重排序（别名命中、「X的Y」消歧、对比问句多实体召回）
 - 内容安全（提示词注入检测与剥离、高风险代码提示）
 - GZip 与 SSE 流式兼容（`text/event-stream` 不压缩，普通 JSON 仍压缩）
 - SSE 心跳、断连取消、LLM 瞬时故障重试
 - JSON 原子写入与并发文件锁
 - 请求 ID、CORS 通配来源约束、按用户对话限流与可信代理 IP
+- Playwright E2E：首页机构版演示、图谱学习画布四步闭环、苏格拉底阶梯与教回模式互斥、学生演示账号登录
+- Vite 生产构建与 Lighthouse 基线（性能 / 可访问性 / 最佳实践，告警不阻断）
 
 ---
 

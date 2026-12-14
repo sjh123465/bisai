@@ -71,7 +71,7 @@ def test_router_defaults_to_computer_science():
     assert all(c.source_name == "计算机科学" for c in result.chunks)
 
 
-def test_router_merges_multiple_majors():
+def test_router_merges_multiple_majors(client):
     router = get_knowledge_router()
     result = asyncio.run(router.retrieve(
         "拉格朗日中值定理与光电效应", source_ids=["major:math", "major:physics"], top_k=3,
@@ -148,7 +148,7 @@ def test_chat_stream_emits_sources_event(client, monkeypatch):
     from app.routers import chat as chat_module
 
     class _FakeAgent:
-        async def chat_stream(self, message, code, history, profile, mode="direct"):
+        async def chat_stream(self, message, code, history, profile, mode="direct", hint_level=1):
             yield SOURCES_SENTINEL + '{"items":[{"name":"高等数学","source":"第3章","type":"major"}]}'
             yield "答案"
 
@@ -196,6 +196,21 @@ def test_agent_service_resolves_multi_major_scope():
     assert agent.knowledge_sources == ["major:math", "major:physics"]
     assert agent.primary_major == "math"
     assert agent.graph.major_id == "math"
+
+
+def test_eval_ablation_endpoint(client):
+    """/eval/ablation 无论是否跑过评测都要可安全访问。"""
+    resp = client.get("/api/knowledge/eval/ablation")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "available" in data
+    if data.get("available"):
+        modes = data.get("modes") or {}
+        assert modes
+        for mode in modes.values():
+            assert 0.0 <= float(mode["recall_at_5"]) <= 1.0
+            assert 0.0 <= float(mode["mrr"]) <= 1.0
+            assert mode["total"] > 0
 
 
 def test_chat_quick_passes_majors_to_agent(client, monkeypatch):

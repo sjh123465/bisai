@@ -122,8 +122,9 @@ async function _runAssistantTurn(turn) {
         profile: getProfileSummary(),
         // 本次知识范围：所选多个专业 / 我的书架（书籍 ID 由服务端校验归属）
         ...knowledgeSourcePayload(),
-        // 教学交互模式：苏格拉底引导 / 直接讲解
-        mode: localStorage.getItem('cm_socratic') === '1' ? 'socratic' : 'direct',
+        // 教学交互模式：直接讲解 / 苏格拉底阶梯 / 教回模式
+        mode: window.currentChatMode?.() || 'direct',
+        hint_level: window.currentHintLevel?.() || 1,
       }),
     });
     if (!resp.ok) {

@@ -15,8 +15,9 @@ const MODEL_ID = 'Xenova/bge-small-zh-v1.5';
 const VECTOR_CACHE_KEY = 'localai:bge-small-zh:v1';
 // 首次下载 ~24 MB，镜像慢时可能长时间无进展；超时后回退服务端检索，避免界面一直转圈
 const LOAD_TIMEOUT_MS = 120000;
-// wasm 运行时与 bundle 一起放在 vendor，避免依赖外部 CDN（离线可用）
-const WASM_DIR = new URL('../../vendor/transformers/', import.meta.url).href;
+// wasm 运行时与 bundle 一起放在 vendor，避免依赖外部 CDN（离线可用）。
+// 用页面 baseURI 定位，保证源码直出（/static/）与 Vite 生产构建（/static/dist/）都能找到 vendor。
+const WASM_DIR = new URL('vendor/transformers/', document.baseURI).href;
 
 let _embedderPromise = null;
 let _cache = null; // { ids: string[], vectors: number[][] }
