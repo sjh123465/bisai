@@ -4,6 +4,11 @@
 >
 > 学生用自己的远程 API Key，个人练习数据留在浏览器；教师用班级统一作业看学情。
 
+## 文档导航
+
+- **[PDF 技术文档（v3.1）](../CodeMentor技术文档.pdf)**：位于仓库同级目录，覆盖系统架构、GraphRAG、学习画布、提示阶梯、部署、API、测试与效果证据，适合提交与打印。
+- [5 分钟演示脚本](docs/DEMO.md) · [评测与效果证据](docs/eval-report.md) · [商业与社会价值](docs/BUSINESS.md)。
+
 ![教师班级看板](docs/screenshots/teacher-dashboard.png)
 
 ![学生作业结果](docs/screenshots/student-assignment-result.png)
@@ -215,7 +220,7 @@ npm run test:lighthouse # Lighthouse CI：性能/可访问性/最佳实践基线
 
 ### 持续集成
 
-`.github/workflows/ci.yml` 在 push / PR 时执行：`ruff check`、`pycodestyle`、全量后端测试（`app` 覆盖率阈值 65%）、四专业检索冒烟（Recall@5 < 90% 即失败）、`npm audit`、TS 编译与产物一致性校验、ESLint、`tsc`、Prettier 与 Vitest；并附带 `pip-audit` 依赖审计（告警不阻断）。FastEmbed 模型目录已做 CI 缓存。
+`.github/workflows/ci.yml` 在 push / PR 时执行：`ruff check`、`pycodestyle`、全量后端测试（`app` 覆盖率阈值 65%）、四专业检索冒烟（Recall@5 < 90% 即失败）、`npm audit`、TS 编译与产物一致性校验、ESLint、`tsc`、Prettier、Vitest 与 Vite 生产构建；独立 E2E 工作流安装 Chromium，运行真实后端与 Playwright 测试，并执行 Lighthouse 基线（告警不阻断）。`pip-audit` 依赖审计与 FastEmbed 模型缓存也已配置。
 
 ### 检索质量评测
 
