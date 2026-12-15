@@ -32,6 +32,55 @@ test('图谱节点可进入学习画布并看到四步闭环', async ({ page }) 
   await expect(canvas.getByRole('button', { name: 'AI 三句话讲解' })).toBeVisible();
 });
 
+test('学习画布出题与判分闭环（mock 出题/判分）', async ({ page }) => {
+  // 画布出题依赖用户自带 Key；E2E 不接真实模型，用路由 mock 验证前端闭环
+  await page.addInitScript(() => {
+    sessionStorage.setItem('cm_llm_config_session', JSON.stringify({
+      provider: 'deepseek', apiKey: 'sk-e2e-placeholder', model: 'deepseek-chat',
+    }));
+  });
+
+  let generatePayload = null;
+  await page.route('**/api/exam/generate', async route => {
+    generatePayload = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        question: {
+          type: 'choice',
+          question: '下列关于该知识点的说法，哪一项正确？',
+          options: ['A. 选项甲', 'B. 选项乙', 'C. 选项丙'],
+          explanation: 'E2E 桩解释',
+          concept: 'E2E 概念',
+          concept_id: 'ds_intro',
+        },
+      }),
+    });
+  });
+  await page.route('**/api/exam/grade', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ correct: true, feedback: '' }),
+  }));
+
+  await page.goto(HOME);
+  await page.click('#tab-graph');
+  const node = page.locator('#graph-svg circle.graph-node').first();
+  await expect(node).toBeVisible({ timeout: 20000 });
+  await node.click();
+  await page.getByRole('button', { name: '进入学习画布' }).click();
+
+  await page.getByRole('button', { name: '生成一道选择题' }).click();
+  const options = page.locator('#canvas-question .canvas-option');
+  await expect(options).toHaveCount(3);
+  expect(generatePayload?.qtype).toBe('choice');
+
+  await options.first().click();
+  await expect(page.locator('#canvas-answer-result')).toContainText('✓ 通过');
+  await expect(page.locator('#canvas-answer-result')).toContainText('再练一题');
+});
+
 test('苏格拉底阶梯与教回模式互斥切换', async ({ page }) => {
   await page.goto(HOME);
 

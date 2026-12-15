@@ -70,7 +70,7 @@ html[data-theme="dark"] {
   --ink: #EDE7DB;
   --ink-secondary: #B9B1A2;
   --ink-tertiary: #8E8577;
-  --ink-faint: #6E6659;
+  --ink-faint: #8F8779;
   --line: #35312A;
   --line-strong: #4A443A;
 
@@ -98,7 +98,7 @@ html[data-theme="dark"] .text-slate-200 { color: #D5CEC1; }
 html[data-theme="dark"] .text-slate-300 { color: #B9B1A2; }
 html[data-theme="dark"] .text-slate-400 { color: #9A9285; }
 html[data-theme="dark"] .text-slate-500 { color: #8E8577; }
-html[data-theme="dark"] .text-slate-600 { color: #857C6E; }
+html[data-theme="dark"] .text-slate-600 { color: #8F8779; }
 html[data-theme="dark"] .bg-slate-100 { background-color: #2A2824; }
 html[data-theme="dark"] .border-slate-300 { border-color: #3A352D; }
 html[data-theme="dark"] .border-slate-600 { border-color: #4A443A; }
@@ -2035,3 +2035,9 @@ html.profile-modal-open body { overflow: hidden; }
   /* 顶栏空间有限：保留书籍图标与数量徽标，隐藏文字 */
   #btn-books > span:not(.books-count) { display: none; }
 }
+
+/* 首次使用引导：只在欢迎页出现一次 */
+.onboarding-strip { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:14px 0 4px; padding:9px 12px; border:1px dashed var(--line-strong, #DDD5C6); border-radius:8px; color:var(--ink-2, #57524A); font-size:12px; }
+.onboarding-strip button { flex:none; border:1px solid var(--line-strong, #DDD5C6); background:transparent; color:inherit; border-radius:6px; padding:3px 10px; font-size:12px; cursor:pointer; }
+.onboarding-strip button:hover { background:rgba(140,54,36,.06); }
+

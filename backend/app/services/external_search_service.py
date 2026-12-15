@@ -10,8 +10,10 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import time
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
@@ -24,6 +26,8 @@ _ALLOWED_LANGS = {"zh", "en"}
 _TAG_RE = re.compile(r"<[^>]+>")
 _CACHE_TTL = 300
 _cache: dict[tuple[str, str, int], tuple[float, list[dict]]] = {}
+_LOCAL_FILE = Path(__file__).resolve().parents[2] / "data" / "external_refs.json"
+_local_refs: list[dict] | None = None
 
 
 def _clean_snippet(value: str) -> str:
@@ -99,6 +103,68 @@ async def search_wikipedia(query: str, limit: int = 3, lang: str = "zh") -> dict
     except Exception as exc:  # 网络不可用时不阻断主回答
         logger.warning(f"维基百科检索失败: {exc}")
         return {"ok": False, "items": [], "error": f"外部检索暂不可用（{type(exc).__name__}）"}
+
+
+def _load_local_refs() -> list[dict]:
+    global _local_refs
+    if _local_refs is not None:
+        return _local_refs
+    try:
+        data = json.loads(_LOCAL_FILE.read_text(encoding="utf-8"))
+        _local_refs = [row for row in data if isinstance(row, dict) and row.get("title")]
+    except (OSError, json.JSONDecodeError):
+        _local_refs = []
+    return _local_refs
+
+
+def _bigrams(text: str) -> set[str]:
+    clean = re.sub(r"\s+", "", str(text or "").lower())
+    return {clean[i:i + 2] for i in range(max(0, len(clean) - 1))} if len(clean) > 1 else {clean}
+
+
+def search_local_refs(query: str, limit: int = 3) -> list[dict]:
+    """离线镜像：按关键词与字符二元组匹配公开文档链接，保证断网演示可用。"""
+    q = str(query or "").strip().lower()
+    if not q:
+        return []
+    q_grams = _bigrams(q)
+    scored: list[tuple[float, dict]] = []
+    for ref in _load_local_refs():
+        keywords = [str(k).lower() for k in ref.get("keywords") or []]
+        hit_score = sum(3.0 for kw in keywords if kw and kw in q)
+        text = f"{ref.get('title', '')} {ref.get('snippet', '')}"
+        overlap = len(q_grams & _bigrams(text))
+        if hit_score <= 0 and overlap < 2:
+            continue
+        scored.append((hit_score + overlap * 0.1, {
+            "title": ref.get("title", ""),
+            "snippet": ref.get("snippet", ""),
+            "url": ref.get("url", ""),
+        }))
+    scored.sort(key=lambda item: -item[0])
+    return [item for _, item in scored[:max(1, min(5, int(limit or 3)))]]
+
+
+async def search_external(query: str, limit: int = 3) -> dict:
+    """外部检索入口：优先维基百科，失败时回退到本地公开文档镜像。"""
+    wiki = await search_wikipedia(query, limit=limit)
+    if wiki.get("ok") and wiki.get("items"):
+        return {**wiki, "source": "wikipedia", "provider": "维基百科"}
+    local = search_local_refs(query, limit=limit)
+    if local:
+        return {
+            "ok": True,
+            "items": local,
+            "source": "local_mirror",
+            "provider": "本地公开文档镜像",
+            "cached": True,
+            "note": "外部站点暂不可用，已回退到本地镜像",
+        }
+    return {
+        "ok": False,
+        "items": [],
+        "error": wiki.get("error") or "未找到相关外部条目",
+    }
 
 
 def format_items(items: list[dict], limit: int = 3) -> str:

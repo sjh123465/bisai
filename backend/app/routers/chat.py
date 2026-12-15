@@ -62,8 +62,9 @@ _MAX_CITATION_INDEX = 5
 def _citation_meta(text: str, source_items: list[dict]) -> dict:
     """确定性引用校验：只统计有实际检索来源且编号合理的标注，不做额外的 LLM 调用。"""
     markers = sorted({int(n) for n in _CITATION_RE.findall(text)})
-    # 没有任何检索来源时，正文中的片段编号视为模型编造；有来源时编号需在展示范围内
-    valid_markers = [n for n in markers if source_items and 1 <= n <= _MAX_CITATION_INDEX]
+    # 没有任何检索来源时，正文中的片段编号视为模型编造；有来源时编号不得越过实际来源数
+    max_index = min(len(source_items), _MAX_CITATION_INDEX) if source_items else 0
+    valid_markers = [n for n in markers if 1 <= n <= max_index]
     graph_links = len(_GRAPH_LINK_RE.findall(text))
     return {
         "sources": len(source_items),

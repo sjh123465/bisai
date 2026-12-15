@@ -48,6 +48,26 @@ def test_search_wikipedia_degrades_without_network(monkeypatch):
     assert "暂不可用" in result["error"]
 
 
+def test_search_local_refs_matches_keyword():
+    ext.clear_cache()
+    items = ext.search_local_refs("红黑树为什么是 O(log n)")
+    assert items
+    assert "红黑树" in items[0]["title"]
+    assert items[0]["url"].startswith("https://")
+
+
+def test_search_external_falls_back_to_local_mirror(monkeypatch):
+    async def fail_fetch(url, params):
+        raise RuntimeError("blocked")
+
+    ext.clear_cache()
+    monkeypatch.setattr(ext, "_fetch_json", fail_fetch)
+    result = asyncio.run(ext.search_external("快速排序"))
+    assert result["ok"] is True
+    assert result["source"] == "local_mirror"
+    assert "快速排序" in result["items"][0]["title"]
+
+
 def test_mcp_search_external_uses_service(monkeypatch):
     from app.mcp import server
 

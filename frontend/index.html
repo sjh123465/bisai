@@ -27,104 +27,10 @@
 <meta name="twitter:card" content="summary">
 
 <!-- ===== 依赖本地化：优先加载 frontend/vendor（零外网依赖），失败才回落 CDN ===== -->
-<link rel="preload" href="./vendor/tailwind.min.js" as="script">
-<link rel="preload" href="./vendor/highlight.min.js" as="script">
 <link rel="preload" href="./vendor/marked.min.js" as="script">
 
-<!-- Tailwind（本地） -->
-<script src="./vendor/tailwind.min.js"
-        onerror="this.onerror=null;this.src='https://cdn.tailwindcss.com'"></script>
-<script>
-  /* 纸上书房色板：把现有 Tailwind 工具类映射到设计 token */
-  tailwind.config = {
-    theme: {
-      extend: {
-        colors: {
-          slate: {
-            50:'#1F1D1A', 100:'#1F1D1A', 200:'#3B3732', 300:'#57524A', 400:'#857E72',
-            500:'#9A9386', 600:'#A39B8D', 700:'#DDD5C6', 800:'#FBF8F1', 900:'#F6F2E9', 950:'#EFE9DD'
-          },
-          gray: {
-            50:'#1F1D1A', 100:'#1F1D1A', 200:'#3B3732', 300:'#57524A', 400:'#857E72',
-            500:'#9A9386', 600:'#A39B8D', 700:'#DDD5C6', 800:'#FBF8F1', 900:'#F6F2E9', 950:'#EFE9DD'
-          },
-          indigo: {
-            50:'#F7E9E3', 100:'#F0DDD5', 200:'#E5C4B7', 300:'#8C3624', 400:'#A8442E',
-            500:'#8C3624', 600:'#A8442E', 700:'#772A1E', 800:'#5F2218', 900:'#471A12'
-          },
-          purple: {
-            50:'#F7E9E3', 100:'#F0DDD5', 200:'#E5C4B7', 300:'#8C3624', 400:'#A8442E',
-            500:'#8C3624', 600:'#A8442E', 700:'#772A1E', 800:'#5F2218', 900:'#471A12'
-          },
-          violet: {
-            50:'#F7E9E3', 100:'#F0DDD5', 200:'#E5C4B7', 300:'#8C3624', 400:'#A8442E',
-            500:'#8C3624', 600:'#A8442E', 700:'#772A1E', 800:'#5F2218', 900:'#471A12'
-          },
-          blue: {
-            50:'#EDF1F5', 100:'#DDE5EC', 200:'#C2D1DC', 300:'#3E5C76', 400:'#365067',
-            500:'#2E4356', 600:'#253646', 700:'#1C2936', 800:'#16212B', 900:'#101820'
-          },
-          sky: {
-            50:'#EDF1F5', 100:'#DDE5EC', 200:'#C2D1DC', 300:'#3E5C76', 400:'#365067',
-            500:'#2E4356', 600:'#253646', 700:'#1C2936', 800:'#16212B', 900:'#101820'
-          },
-          cyan: {
-            50:'#EDF1F5', 100:'#DDE5EC', 200:'#C2D1DC', 300:'#3E5C76', 400:'#365067',
-            500:'#2E4356', 600:'#253646', 700:'#1C2936', 800:'#16212B', 900:'#101820'
-          },
-          emerald: {
-            50:'#E8EDE3', 100:'#DDE6D6', 200:'#C5D2BC', 300:'#4F6B4A', 400:'#455E40',
-            500:'#2F402C', 600:'#374C33', 700:'#263323', 800:'#1D271B', 900:'#141C13'
-          },
-          teal: {
-            50:'#E8EDE3', 100:'#DDE6D6', 200:'#C5D2BC', 300:'#4F6B4A', 400:'#455E40',
-            500:'#2F402C', 600:'#374C33', 700:'#263323', 800:'#1D271B', 900:'#141C13'
-          },
-          green: {
-            50:'#E8EDE3', 100:'#DDE6D6', 200:'#C5D2BC', 300:'#4F6B4A', 400:'#455E40',
-            500:'#2F402C', 600:'#374C33', 700:'#263323', 800:'#1D271B', 900:'#141C13'
-          },
-          amber: {
-            50:'#F7F0E2', 100:'#F0E4CF', 200:'#6E4F22', 300:'#85602A', 400:'#7A5726',
-            500:'#6E4C20', 600:'#8A5F26', 700:'#6E4C20', 800:'#573D1B', 900:'#3F2D14'
-          },
-          yellow: {
-            50:'#F7F0E2', 100:'#F0E4CF', 200:'#6E4F22', 300:'#85602A', 400:'#7A5726',
-            500:'#6E4C20', 600:'#8A5F26', 700:'#6E4C20', 800:'#573D1B', 900:'#3F2D14'
-          },
-          orange: {
-            50:'#F7F0E2', 100:'#F0E4CF', 200:'#6E4F22', 300:'#85602A', 400:'#7A5726',
-            500:'#6E4C20', 600:'#8A5F26', 700:'#6E4C20', 800:'#573D1B', 900:'#3F2D14'
-          },
-          rose: {
-            50:'#F8EAE7', 100:'#F1D8D2', 200:'#E6BBB1', 300:'#A33A2E', 400:'#8E3228',
-            500:'#772A22', 600:'#8E3228', 700:'#772A22', 800:'#5F221C', 900:'#471A15'
-          },
-          red: {
-            50:'#F8EAE7', 100:'#F1D8D2', 200:'#E6BBB1', 300:'#A33A2E', 400:'#8E3228',
-            500:'#772A22', 600:'#8E3228', 700:'#772A22', 800:'#5F221C', 900:'#471A15'
-          },
-          pink: {
-            50:'#F8EAE7', 100:'#F1D8D2', 200:'#E6BBB1', 300:'#A33A2E', 400:'#8E3228',
-            500:'#772A22', 600:'#8E3228', 700:'#772A22', 800:'#5F221C', 900:'#471A15'
-          }
-        },
-        borderRadius: {
-          lg: '6px', xl: '8px', '2xl': '10px', '3xl': '10px'
-        },
-        boxShadow: {
-          sm: 'none', DEFAULT: 'none', md: 'none', lg: 'none', xl: 'none',
-          '2xl': '0 8px 24px rgba(31,29,26,.08)'
-        },
-        fontFamily: {
-          sans: ['"Noto Sans SC"','"Source Han Sans SC"','"PingFang SC"','"Microsoft YaHei"','system-ui','sans-serif'],
-          serif: ['"Noto Serif SC"','"Source Han Serif SC"','"Songti SC"','STSong','SimSun','Georgia','serif'],
-          mono: ['"JetBrains Mono"','"SFMono-Regular"','Consolas','"Liberation Mono"','Menlo','monospace']
-        }
-      }
-    }
-  };
-</script>
+<!-- Tailwind：预编译静态 CSS（12 KB），替代 398 KB 运行时 -->
+<link rel="stylesheet" href="./css/tailwind.build.css">
 
 <!-- Markdown 渲染 + XSS 消毒；代码高亮与公式按需加载 -->
 <script defer src="./vendor/marked.min.js"
@@ -233,6 +139,11 @@
           <div class="welcome-kicker">The quiet study · 计算机助学</div>
           <h2 class="welcome-title">我是 <em>CodeMentor</em>，<br>陪你把问题想明白。</h2>
           <p class="welcome-sub">不直接给答案，而是调用工具、拆解思路、陪你一步步走到结论。选一个入口开始。</p>
+
+          <div id="onboarding-strip" class="onboarding-strip" hidden>
+            <span>第一次来？① 选专业范围 &nbsp;② 问一个具体问题 &nbsp;③ 到图谱看缺口</span>
+            <button type="button" onclick="dismissOnboarding()">知道了</button>
+          </div>
 
           <div class="welcome-list">
             <button id="welcome-card-concept" onclick="startFromCard('请讲解当前知识范围里的一个核心概念。')" class="welcome-card">

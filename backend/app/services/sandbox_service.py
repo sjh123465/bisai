@@ -10,12 +10,27 @@ import subprocess
 import sys
 import os
 import tempfile
+import hashlib
 from typing import Optional
 from dataclasses import dataclass
 from app.core.config import get_settings
 from app.core.logger import get_logger
 
 logger = get_logger("sandbox")
+
+# 单次提交与单路输出的硬上限，避免大代码/死循环打印拖垮进程
+MAX_SOURCE_CHARS = 20_000
+MAX_OUTPUT_CHARS = 20_000
+
+
+def _audit(source: str, mode: str, timeout: int, result: "ExecuteResult") -> None:
+    """审计日志只记录摘要，不落原文，避免把学生代码写进日志。"""
+    digest = hashlib.sha256(source.encode("utf-8", "ignore")).hexdigest()[:12]
+    logger.info(
+        f"🧪 sandbox mode={mode} sha256={digest} chars={len(source)} "
+        f"timeout={timeout}s ok={result.success} timed_out={result.timed_out} "
+        f"elapsed={result.execution_time:.2f}s"
+    )
 
 
 # 危险模块黑名单（subprocess 模式的软防线；Docker 模式另有强隔离）
@@ -87,10 +102,29 @@ def _docker_cmd(tmp_file: str, image: str) -> list[str]:
     ]
 
 
+def _limit_resources() -> None:
+    """POSIX 下限制地址空间、CPU 与文件描述符；Windows 由超时与输出上限兜底。"""
+    if os.name == "nt":
+        return
+    try:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except Exception:
+        pass
+
+
 def _run(cmd: list[str], input_data: str, timeout: int) -> ExecuteResult:
     """统一执行入口，返回 ExecuteResult"""
     import time as _time
     start = _time.time()
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        kwargs["preexec_fn"] = _limit_resources
     try:
         proc = subprocess.run(
             cmd,
@@ -99,12 +133,15 @@ def _run(cmd: list[str], input_data: str, timeout: int) -> ExecuteResult:
             text=True,
             timeout=timeout,
             env={"PATH": os.environ.get("PATH", ""), "PYTHONIOENCODING": "utf-8"},
+            **kwargs,
         )
         elapsed = _time.time() - start
+        stdout = (proc.stdout or "")[:MAX_OUTPUT_CHARS]
+        stderr = (proc.stderr or "")[:MAX_OUTPUT_CHARS]
         if proc.returncode == 0:
-            return ExecuteResult(success=True, output=proc.stdout, execution_time=elapsed)
+            return ExecuteResult(success=True, output=stdout, execution_time=elapsed)
         return ExecuteResult(
-            success=False, output=proc.stdout, error=proc.stderr, execution_time=elapsed
+            success=False, output=stdout, error=stderr, execution_time=elapsed
         )
     except subprocess.TimeoutExpired:
         return ExecuteResult(
@@ -134,6 +171,8 @@ def execute_python(source: str, timeout: Optional[int] = None) -> ExecuteResult:
     """
     cfg = get_settings()
     timeout = timeout or cfg.sandbox_timeout
+    if len(source) > MAX_SOURCE_CHARS:
+        return ExecuteResult(success=False, error=f"代码过长（上限 {MAX_SOURCE_CHARS} 字符）")
 
     mode = _pick_mode()
     if mode == "subprocess":
@@ -155,9 +194,12 @@ def execute_python(source: str, timeout: Optional[int] = None) -> ExecuteResult:
                 logger.warning("Docker 镜像不可用，降级 subprocess 模式")
                 global _docker_ok
                 _docker_ok = False
-                return _fallback_exec(source, timeout)
+                result = _fallback_exec(source, timeout)
+            _audit(source, mode, timeout, result)
             return result
-        return _fallback_exec(source, timeout)
+        result = _fallback_exec(source, timeout)
+        _audit(source, mode, timeout, result)
+        return result
     finally:
         if os.path.exists(tmp_file):
             try:
@@ -189,6 +231,8 @@ def run_test_cases(source: str, test_cases: list[dict]) -> dict:
     返回: {"passed": int, "total": int, "details": [...]}
     """
     mode = _pick_mode()
+    if len(source) > MAX_SOURCE_CHARS:
+        return {"passed": 0, "total": 0, "error": f"代码过长（上限 {MAX_SOURCE_CHARS} 字符）", "details": []}
     if mode == "subprocess":
         danger = _check_dangerous_imports(source)
         if danger:

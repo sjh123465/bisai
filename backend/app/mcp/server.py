@@ -101,16 +101,18 @@ async def _call_tool(name: str, args: dict) -> str:
         return formatted or "未检索到相关内容"
 
     if name == "search_external":
-        from app.services.external_search_service import format_items, search_wikipedia
+        from app.services.external_search_service import format_items, search_external
 
         query = str(args.get("query") or "").strip()
         if not query:
             return "缺少 query 参数"
-        result = await search_wikipedia(query, limit=int(args.get("limit") or 3))
+        result = await search_external(query, limit=int(args.get("limit") or 3))
         if not result.get("ok"):
             return f"外部检索暂不可用：{result.get('error') or '未知错误'}"
         items = result.get("items") or []
-        return format_items(items) if items else "外部检索未找到相关条目"
+        if not items:
+            return "外部检索未找到相关条目"
+        return f"来源：{result.get('provider') or '外部知识源'}\n" + format_items(items)
 
     if name == "analyze_code_ast":
         from app.services.ast_service import analyze_code, features_to_text

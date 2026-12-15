@@ -6,7 +6,7 @@
 
 ## 文档导航
 
-- **PDF 技术文档（v3.1）**：提交包根目录的 `CodeMentor技术文档.pdf`，覆盖系统架构、GraphRAG、学习画布、提示阶梯、部署、API、测试与效果证据，适合提交与打印（PDF 为提交附件，未纳入 Git；克隆仓库后请向团队获取）。
+- **PDF 技术文档（v3.2）**：提交包根目录的 `CodeMentor技术文档.pdf`，覆盖系统架构、GraphRAG、学习画布、提示阶梯、部署、API、测试与效果证据，适合提交与打印（PDF 为提交附件，未纳入 Git；克隆仓库后请向团队获取）。
 - [5 分钟演示脚本](docs/DEMO.md) · [评测与效果证据](docs/eval-report.md) · [商业与社会价值](docs/BUSINESS.md)。
 
 ![教师班级看板](docs/screenshots/teacher-dashboard.png)
@@ -65,7 +65,7 @@
 - **Reranker 重排序**：向量粗召回 Top-K 后二次重排——规则重排（图谱关联加权 + 余弦相似度）；若请求携带智谱 Key，自动升级为 **embedding-3（2048 维）** 语义重排。
 - **Agent 错误自恢复**：工具调用失败自动重试一次；仍失败则降级为 LLM 直接推理作答，并在回答前明确提示「工具暂时不可用」，不会直接抛错给用户。
 - **代码分析**：Python AST 检测嵌套循环、递归、死循环、复杂度启发式；pycodestyle 风格检查。
-- **安全执行**：subprocess 沙箱 + 危险模块黑名单 + 超时；可选 Docker 模式（当前镜像未内置 docker CLI，默认 subprocess）。
+- **安全执行**：subprocess 沙箱 + 危险模块黑名单 + 超时 + 源码长度上限（20,000 字符）+ 输出截断（20,000 字符）+ POSIX 资源限制（256 MB 地址空间 / 64 个文件描述符）；审计日志只记录源码 sha256 前缀、长度与结果，不落盘原始代码。可选 Docker 模式（当前镜像未内置 docker CLI，默认 subprocess）。
 - **内容安全**：输入侧识别并剥离提示词注入（忽略指令、索取系统提示词、越狱模板），输出侧对系统命令、递归删除、反弹连接等高风险代码附加风险提示；全部规则本地执行，不依赖外部审核服务。
 - **MCP 工具服务**：除内置 Function Calling 外，另提供 stdio MCP Server（`initialize` / `tools/list` / `tools/call`），把知识检索、外部知识源、AST 分析、沙箱执行、学习路径五个能力暴露给支持 MCP 的客户端。
 - **检索评测**：84 条人工标注问题（四个专业，问题 → 期望知识节点），`python scripts/eval_retrieval.py [--major cs|math|physics|econ]` 输出 Recall@5 与 MRR。本地链路实测：CS 100% / 0.932，高数 94.4% / 0.880，大物 100% / 0.969，经济学 100% / 0.919；总体 Recall@5 98.8%、MRR 0.925。
@@ -193,25 +193,28 @@ python -m ruff check app tests scripts
 python -m pytest tests -v
 ```
 
-当前测试集 **161 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 5 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **167 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 6 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
 ```bash
 npm install
 npm run build:frontend # 编译 frontend/src 核心 TS → frontend/js/core
+npm run build:css      # Tailwind 预编译：source.css + tailwind.config.cjs → css/tailwind.build.css
 npm run lint           # ESLint：0 error
 npm run typecheck      # jsconfig checkJs + TS build 配置：0 错误
 npm run format:check   # Prettier：检查 TS 源与新增组件
 npm run test:unit      # Vitest：SSE 解析、对话本地存储、知识范围弹层
-npm run build:prod     # Vite 生产构建：压缩 + 按需分包，输出 frontend/dist
-npm run test:e2e       # Playwright：首页/图谱画布/教学模式/公式按需加载/登录 5 条 E2E
+npm run build:prod     # Tailwind 预编译 + Vite 生产构建：压缩 + 按需分包，输出 frontend/dist
+npm run test:e2e       # Playwright：首页/图谱画布/画布出题判分/教学模式/公式按需加载/登录 6 条 E2E
 npm run test:lighthouse # Lighthouse CI：性能/可访问性/最佳实践基线（告警）
 ```
 
-**首屏优化**：KaTeX（约 294 KB）与 highlight.js（约 125 KB）只在消息出现公式/代码时按需加载；
+**首屏优化**：Tailwind 由浏览器运行时（约 398 KB JS，每次启动还要重新生成样式）改为
+**预编译静态 CSS**（约 12 KB，`frontend/css/tailwind.build.css`，由 `npm run build:css` 生成，生成物已提交，克隆后零构建可用）；
+KaTeX（约 294 KB）与 highlight.js（约 125 KB）只在消息出现公式/代码时按需加载；
 ECharts 仍由 `ensureEcharts` 懒加载，Vite 生产构建额外拆分端侧 AI 模块。
-实测 Lighthouse 性能：源码直出 **80**、生产构建 **78**（优化前约 62–69），可访问性 95、最佳实践 96–100、SEO 90。
+实测 Lighthouse 性能：源码直出 **97**、生产构建 **98**（Tailwind 运行时阶段约 80/78，更早约 62–69），可访问性 95、最佳实践 96–100、SEO 90。
 
 生产构建是**可选项**：默认仍直接服务 `frontend/` 的零构建 ES Modules，断网演示不依赖 Node；
 构建产物位于 `frontend/dist/`，可通过 `/static/dist/index.html` 访问，`vendor/` 会原样复制以保留离线依赖。
@@ -260,9 +263,10 @@ python scripts/mcp_server.py
 进程通过 stdin/stdout 收发 JSON-RPC（协议 `2024-11-05`），由 MCP 客户端拉起；
 在客户端中配置 `command: python`、`args: ["scripts/mcp_server.py"]`、`cwd: backend` 即可。
 
-MCP 工具中的 `search_external` 会查询维基百科作为外部知识源（6 秒超时、结果缓存 5 分钟）。
-该能力依赖外网，且只在 MCP 客户端显式调用时触发；学生聊天不会自动把问题发往外部站点。
-不可用时返回明确错误，调用方应降级到内置知识库，不编造来源。
+MCP 工具中的 `search_external` 会先查询维基百科作为外部知识源（6 秒超时、结果缓存 5 分钟）；
+超时或空结果时自动回退到仓库内的**本地公开文档镜像**（`backend/data/external_refs.json`，15 条数据结构 / 算法 / 网络 / 数学 / 物理 / 经济 / Git 词条），
+返回结果里的 `provider` 会标明来源是「维基百科」还是「本地公开文档镜像」，因此**断网演示也能走通**。
+该能力只在 MCP 客户端显式调用时触发；学生聊天不会自动把问题发往外部站点，也不会编造来源。
 
 ### Docker（可选）
 
@@ -272,6 +276,8 @@ docker compose -f docker/docker-compose.yml up -d --build
 ```
 
 - 前端静态目录已修复为同时兼容本地与镜像布局。
+- 数据持久化：命名卷 `codementor-data` 挂载到 `/app/data`，重建容器不丢班级作业与学情数据。
+- 健康检查：容器内每 30 秒请求一次 `/health`，`restart: unless-stopped` 会在异常退出后自动拉起。
 - 默认 `SANDBOX_MODE=subprocess`；镜像未安装 docker CLI，因此不是强隔离。
 - 比赛/演示环境也可以直接用源码运行。
 
@@ -572,7 +578,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **161 个后端用例 + 13 个前端用例 + 5 条 E2E，全部通过**（后端约 30–40 秒，前端约 3 秒，E2E 约 20 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
+当前共 **167 个后端用例 + 13 个前端用例 + 6 条 E2E，全部通过**（后端约 20–40 秒，前端约 3 秒，E2E 约 11 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
 
 覆盖：
 

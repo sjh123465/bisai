@@ -124,7 +124,18 @@ if (_socraticToggle?.checked && _teachbackToggle?.checked) {
   localStorage.setItem('cm_socratic', '0');
 }
 refreshChatModeUI();
-Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel });
+
+/** 首次使用引导：展示三步说明，关闭后不再出现。 */
+function dismissOnboarding() {
+  localStorage.setItem('cm_onboarded', '1');
+  document.getElementById('onboarding-strip')?.setAttribute('hidden', '');
+}
+
+if (localStorage.getItem('cm_onboarded') !== '1') {
+  document.getElementById('onboarding-strip')?.removeAttribute('hidden');
+}
+
+Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, dismissOnboarding });
 
   marked.setOptions({
     breaks: true,
