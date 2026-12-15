@@ -44,7 +44,7 @@
 - **图谱学习画布**：在节点详情直接进入画布，按「微讲解 → 练一题 → 缺口与补练」完成一次闭环，不跳 Tab；补练前置后返回当前节点。
 - **混合检索与引用校验**：向量 + 图谱扩展 + 中英文词法重排（RRF 思路）；回答结束返回引用覆盖元数据，前端展示“引用 N 处 / 未标注来源”提示。
 - **检索评测可视化**：`scripts/eval_retrieval.py` 生成评测摘要，教师端「学情」直接展示 Recall@5、MRR、用例数与**消融对比**（纯向量 38.1% → 图谱扩展 98.8%）。
-- **多模态与可访问**：截图由视觉模型转写公式后，聊天正文用本地 KaTeX 渲染公式；AI 回答支持浏览器原生朗读（TTS，不上传文本）。
+- **多模态与可访问**：截图由视觉模型转写公式后，聊天正文用本地 KaTeX 渲染公式；AI 回答支持浏览器原生朗读（TTS，不上传文本）。KaTeX 与代码高亮均按需加载，不进入首屏关键路径。
 
 ---
 
@@ -67,7 +67,7 @@
 - **代码分析**：Python AST 检测嵌套循环、递归、死循环、复杂度启发式；pycodestyle 风格检查。
 - **安全执行**：subprocess 沙箱 + 危险模块黑名单 + 超时；可选 Docker 模式（当前镜像未内置 docker CLI，默认 subprocess）。
 - **内容安全**：输入侧识别并剥离提示词注入（忽略指令、索取系统提示词、越狱模板），输出侧对系统命令、递归删除、反弹连接等高风险代码附加风险提示；全部规则本地执行，不依赖外部审核服务。
-- **MCP 工具服务**：除内置 Function Calling 外，另提供 stdio MCP Server（`initialize` / `tools/list` / `tools/call`），把知识检索、AST 分析、沙箱执行、学习路径四个能力暴露给支持 MCP 的客户端。
+- **MCP 工具服务**：除内置 Function Calling 外，另提供 stdio MCP Server（`initialize` / `tools/list` / `tools/call`），把知识检索、外部知识源、AST 分析、沙箱执行、学习路径五个能力暴露给支持 MCP 的客户端。
 - **检索评测**：84 条人工标注问题（四个专业，问题 → 期望知识节点），`python scripts/eval_retrieval.py [--major cs|math|physics|econ]` 输出 Recall@5 与 MRR。本地链路实测：CS 100% / 0.932，高数 94.4% / 0.880，大物 100% / 0.969，经济学 100% / 0.919；总体 Recall@5 98.8%、MRR 0.925。
 - **个人学情**：本地 BKT 掌握度、错题本、今日统计、近 7 天曲线、图谱 hover 联动；可打开「个人学情档案」逐知识点查看掌握度 / 趋势 / 来源 / 错题，并调用自己的 LLM 生成整体或单知识点分析；对话与最近一份 AI 分析也会在本地保存，刷新后可恢复；支持导出 / 导入 / 清空。
 - **统一作业**：教师多班级、邀请码、作业快照、学生一次提交、服务端确定性判分、教师看板。
@@ -193,7 +193,7 @@ python -m ruff check app tests scripts
 python -m pytest tests -v
 ```
 
-当前测试集 **157 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 4 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **161 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 5 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -205,9 +205,13 @@ npm run typecheck      # jsconfig checkJs + TS build 配置：0 错误
 npm run format:check   # Prettier：检查 TS 源与新增组件
 npm run test:unit      # Vitest：SSE 解析、对话本地存储、知识范围弹层
 npm run build:prod     # Vite 生产构建：压缩 + 按需分包，输出 frontend/dist
-npm run test:e2e       # Playwright：首页/图谱画布/教学模式/登录 4 条 E2E
+npm run test:e2e       # Playwright：首页/图谱画布/教学模式/公式按需加载/登录 5 条 E2E
 npm run test:lighthouse # Lighthouse CI：性能/可访问性/最佳实践基线（告警）
 ```
+
+**首屏优化**：KaTeX（约 294 KB）与 highlight.js（约 125 KB）只在消息出现公式/代码时按需加载；
+ECharts 仍由 `ensureEcharts` 懒加载，Vite 生产构建额外拆分端侧 AI 模块。
+实测 Lighthouse 性能：源码直出 **80**、生产构建 **78**（优化前约 62–69），可访问性 95、最佳实践 96–100、SEO 90。
 
 生产构建是**可选项**：默认仍直接服务 `frontend/` 的零构建 ES Modules，断网演示不依赖 Node；
 构建产物位于 `frontend/dist/`，可通过 `/static/dist/index.html` 访问，`vendor/` 会原样复制以保留离线依赖。
@@ -255,6 +259,10 @@ python scripts/mcp_server.py
 
 进程通过 stdin/stdout 收发 JSON-RPC（协议 `2024-11-05`），由 MCP 客户端拉起；
 在客户端中配置 `command: python`、`args: ["scripts/mcp_server.py"]`、`cwd: backend` 即可。
+
+MCP 工具中的 `search_external` 会查询维基百科作为外部知识源（6 秒超时、结果缓存 5 分钟）。
+该能力依赖外网，且只在 MCP 客户端显式调用时触发；学生聊天不会自动把问题发往外部站点。
+不可用时返回明确错误，调用方应降级到内置知识库，不编造来源。
 
 ### Docker（可选）
 
@@ -564,7 +572,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **157 个后端用例 + 13 个前端用例 + 4 条 E2E，全部通过**（后端约 30–40 秒，前端约 3 秒，E2E 约 20 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
+当前共 **161 个后端用例 + 13 个前端用例 + 5 条 E2E，全部通过**（后端约 30–40 秒，前端约 3 秒，E2E 约 20 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
 
 覆盖：
 

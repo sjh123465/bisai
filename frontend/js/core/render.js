@@ -223,24 +223,118 @@
     window.speechSynthesis.speak(utterance);
   }
 
-  /** 公式渲染：KaTeX 未加载时静默跳过，不影响正文。 */
-  function renderMath(el) {
-    const renderer = window.renderMathInElement;
-    if (typeof renderer !== 'function' || !el) return;
-    try {
-      renderer(el, {
-        delimiters: [
-          { left: '$$', right: '$$', display: true },
-          { left: '\\[', right: '\\]', display: true },
-          { left: '$', right: '$', display: false },
-          { left: '\\(', right: '\\)', display: false },
-        ],
-        throwOnError: false,
-        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
-      });
-    } catch (_) {
-      // 公式语法错误时保留原文
+  // ---------- 大体积渲染依赖按需加载 ----------
+  let _katexPromise = null;
+  let _katexCssAdded = false;
+  let _highlightPromise = null;
+
+  function _loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => reject(new Error('加载失败: ' + src));
+      document.head.appendChild(script);
+    });
+  }
+
+  /** KaTeX（约 294 KB）只在消息里出现公式时才加载，避免进入首屏关键路径。 */
+  function ensureKatex() {
+    if (typeof window.renderMathInElement === 'function') return Promise.resolve(true);
+    if (_katexPromise) return _katexPromise;
+    const base = new URL('vendor/katex/', document.baseURI);
+    if (!_katexCssAdded) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = new URL('katex.min.css', base).href;
+      document.head.appendChild(link);
+      _katexCssAdded = true;
     }
+    _katexPromise = _loadScript(new URL('katex.min.js', base).href)
+      .then(() => _loadScript(new URL('auto-render.min.js', base).href))
+      .then(() => true)
+      .catch(() => {
+        _katexPromise = null;
+        return false;
+      });
+    return _katexPromise;
+  }
+
+  /** highlight.js 及 Python/Java 语言包只在出现代码块时加载。 */
+  function ensureHighlight() {
+    if (window.hljs) return Promise.resolve(true);
+    if (_highlightPromise) return _highlightPromise;
+    const base = new URL('vendor/', document.baseURI);
+    _highlightPromise = _loadScript(new URL('highlight.min.js', base).href)
+      .then(() => Promise.all([
+        _loadScript(new URL('python.min.js', base).href),
+        _loadScript(new URL('java.min.js', base).href),
+      ]))
+      .then(() => !!window.hljs)
+      .catch(() => {
+        _highlightPromise = null;
+        return false;
+      });
+    return _highlightPromise;
+  }
+
+  /** 公式渲染：先检测分隔符；没有公式时不下载 KaTeX。 */
+  function renderMath(el) {
+    if (!el) return;
+    const text = el.textContent || '';
+    if (!/\$\$|\\\(|\\\[|\$[^$\n]+\$/.test(text)) return;
+    const apply = () => {
+      const renderer = window.renderMathInElement;
+      if (typeof renderer !== 'function') return;
+      try {
+        renderer(el, {
+          delimiters: [
+            { left: '$$', right: '$$', display: true },
+            { left: '\\[', right: '\\]', display: true },
+            { left: '$', right: '$', display: false },
+            { left: '\\(', right: '\\)', display: false },
+          ],
+          throwOnError: false,
+          ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+        });
+      } catch (_) {
+        // 公式语法错误时保留原文
+      }
+    };
+    if (window.renderMathInElement) {
+      apply();
+      return;
+    }
+    ensureKatex().then(ok => { if (ok) apply(); });
+  }
+
+  /** 给已插入正文的代码块补上语法高亮（不阻塞首屏）。 */
+  function hydrateCodeHighlight(root) {
+    if (!root) return;
+    const codes = root.querySelectorAll('pre code');
+    if (!codes.length) return;
+    const apply = () => {
+      codes.forEach(code => {
+        if (code.classList.contains('hljs')) return;
+        const raw = code.textContent;
+        if (!raw.trim() || !window.hljs) return;
+        const cls = code.className.match(/language-(\w+)/);
+        try {
+          code.innerHTML = (cls && window.hljs.getLanguage(cls[1]))
+            ? window.hljs.highlight(raw, { language: cls[1] }).value
+            : window.hljs.highlightAuto(raw).value;
+          code.classList.add('hljs');
+        } catch (_) {
+          // 高亮失败保留原文
+        }
+      });
+    };
+    if (window.hljs) {
+      apply();
+      return;
+    }
+    ensureHighlight().then(ok => { if (ok) apply(); });
   }
 
   function updateMessage(wrap, content, isStreaming = false) {
@@ -251,6 +345,7 @@
       bubble.classList.remove('typing-cursor');
       bubble.innerHTML = renderContent(content);
       renderMath(bubble);
+      hydrateCodeHighlight(bubble);
       // 仅 AI 消息在流式结束后追加渐进式操作按钮（深入了解/看代码/出题）；
       // 欢迎语、错误提示没有对应的用户提问，不显示
       const originalQuery = _extractUserQuery(wrap);
@@ -347,5 +442,5 @@
   }
 
 // 导出 + 供 HTML 内联 onclick 使用
-export { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, speakMsg, renderMath, formatChatTime };
-Object.assign(window, { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, speakMsg, renderMath, formatChatTime });
+export { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, speakMsg, renderMath, hydrateCodeHighlight, ensureKatex, ensureHighlight, formatChatTime };
+Object.assign(window, { LANG_MAP, escapeHtml, jsStr, sanitizeHtml, mdSafe, renderContent, enhanceCodeBlocks, askAboutGraph, addMessage, updateMessage, copyMsg, speakMsg, renderMath, hydrateCodeHighlight, ensureKatex, ensureHighlight, formatChatTime });

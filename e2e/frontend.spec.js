@@ -46,6 +46,30 @@ test('苏格拉底阶梯与教回模式互斥切换', async ({ page }) => {
   await expect(hintGroup).toBeHidden();
 });
 
+test('公式按需加载，不进入首屏请求', async ({ page }) => {
+  const katexRequests = [];
+  page.on('request', req => {
+    if (req.url().includes('/vendor/katex/')) katexRequests.push(req.url());
+  });
+
+  await page.goto(HOME);
+  await expect(page.locator('#chat-messages')).toBeVisible();
+  expect(katexRequests).toHaveLength(0);
+
+  const rendered = await page.evaluate(async () => {
+    const wrap = window.addMessage('assistant', '', false);
+    window.updateMessage(wrap, '质能方程 $E=mc^2$', false);
+    for (let i = 0; i < 40; i += 1) {
+      if (wrap.querySelector('.katex')) return true;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    return false;
+  });
+
+  expect(rendered).toBe(true);
+  expect(katexRequests.length).toBeGreaterThan(0);
+});
+
 test('学生演示账号可登录并显示用户标识', async ({ page }) => {
   await page.goto(HOME);
   await page.click('#btn-login');

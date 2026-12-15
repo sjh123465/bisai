@@ -126,19 +126,12 @@
   };
 </script>
 
-<!-- Markdown 渲染 + XSS 消毒 + 代码高亮（本地，失败回落 CDN） -->
+<!-- Markdown 渲染 + XSS 消毒；代码高亮与公式按需加载 -->
 <script defer src="./vendor/marked.min.js"
         onerror="this.onerror=null;this.src='https://cdn.staticfile.org/marked/12.0.2/marked.min.js'"></script>
 <script defer src="./vendor/purify.min.js"
         onerror="this.onerror=null;this.src='https://cdn.staticfile.org/dompurify/3.0.8/purify.min.js'"></script>
-<script defer src="./vendor/highlight.min.js"
-        onerror="this.onerror=null;this.src='https://cdn.staticfile.org/highlight.js/11.9.0/highlight.min.js'"></script>
-<script defer src="./vendor/python.min.js"></script>
-<script defer src="./vendor/java.min.js"></script>
-<!-- 公式渲染（KaTeX，本地字体，离线可用） -->
-<link rel="stylesheet" href="./vendor/katex/katex.min.css">
-<script defer src="./vendor/katex/katex.min.js"></script>
-<script defer src="./vendor/katex/auto-render.min.js"></script>
+
 
 <!-- 设计系统 -->
 <link rel="stylesheet" href="./css/theme.css">

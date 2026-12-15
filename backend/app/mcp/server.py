@@ -38,6 +38,18 @@ TOOLS = [
         },
     },
     {
+        "name": "search_external",
+        "description": "查询维基百科外部知识源，返回条目摘要与链接；适合内置知识库未覆盖的最新事实、人物、机构与标准。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "要查询的关键词"},
+                "limit": {"type": "integer", "description": "返回条目数，1-5，默认 3"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
         "name": "analyze_code_ast",
         "description": "用 Python AST 分析代码结构、循环嵌套、递归与复杂度，并给出 PEP 8 风格问题。",
         "inputSchema": {
@@ -87,6 +99,18 @@ async def _call_tool(name: str, args: dict) -> str:
         result = await get_knowledge_router().retrieve(query, top_k=top_k)
         formatted = get_knowledge_router().format_for_llm(result)
         return formatted or "未检索到相关内容"
+
+    if name == "search_external":
+        from app.services.external_search_service import format_items, search_wikipedia
+
+        query = str(args.get("query") or "").strip()
+        if not query:
+            return "缺少 query 参数"
+        result = await search_wikipedia(query, limit=int(args.get("limit") or 3))
+        if not result.get("ok"):
+            return f"外部检索暂不可用：{result.get('error') or '未知错误'}"
+        items = result.get("items") or []
+        return format_items(items) if items else "外部检索未找到相关条目"
 
     if name == "analyze_code_ast":
         from app.services.ast_service import analyze_code, features_to_text
