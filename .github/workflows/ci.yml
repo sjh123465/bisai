@@ -85,6 +85,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: E2E（零构建前端 + 真实后端）
         run: npm run test:e2e
+      - name: 生产构建（供 Lighthouse 检查 dist 页面）
+        run: npm run build:prod
       - name: Lighthouse 基线（告警不阻断）
         continue-on-error: true
         run: npm run test:lighthouse

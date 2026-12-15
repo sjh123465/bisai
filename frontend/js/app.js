@@ -84,7 +84,8 @@ function currentChatMode() {
 }
 
 function currentHintLevel() {
-  return Number(localStorage.getItem('cm_hint_level') || 1);
+  const level = Number(localStorage.getItem('cm_hint_level') || 1);
+  return Number.isFinite(level) ? Math.min(4, Math.max(1, level)) : 1;
 }
 
 function setHintLevel(level) {
@@ -115,6 +116,12 @@ if (_teachbackToggle) {
     }
     refreshChatModeUI();
   });
+}
+
+// 历史状态可能同时打开两种模式；初始化时统一为互斥，避免“界面显示苏格拉底、实际按教回发送”
+if (_socraticToggle?.checked && _teachbackToggle?.checked) {
+  _socraticToggle.checked = false;
+  localStorage.setItem('cm_socratic', '0');
 }
 refreshChatModeUI();
 Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel });

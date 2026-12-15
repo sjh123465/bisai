@@ -705,10 +705,12 @@ async function loadLocalAi() {
         canvasNode = { id: node.id, name: node.name || node.id, category: node.category || 'concept' };
         canvasQuestion = null;
         canvasAnswered = false;
-        renderGraphCanvas();
+        // 必须等画布重新渲染完成，否则 #canvas-question 已被清空，补练会静默失效
+        await renderGraphCanvas();
       }
     }
     if (!canvasNode) return;
+    if (nodeId && canvasNode.id !== nodeId) return;
     if (!hasLLMSettings()) {
       window.requireLLMConfigured?.();
       return;
@@ -787,7 +789,10 @@ async function loadLocalAi() {
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.detail || ('HTTP ' + resp.status));
       const correct = data.correct === true;
-      recordAnswer(q.concept_id || canvasNode.id, q.concept || canvasNode.name, q, selected, correct);
+      // 关闭画布后 canvasNode 可能已清空；判分结果仍按题目自身的知识点归档
+      const nodeId = q.concept_id || canvasNode?.id;
+      const nodeName = q.concept || canvasNode?.name;
+      if (nodeId) recordAnswer(nodeId, nodeName || nodeId, q, selected, correct);
       if (result) {
         result.innerHTML = `
           <div class="hint-box">${correct ? '✓ 通过' : '✗ 未通过'}

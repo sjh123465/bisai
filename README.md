@@ -6,7 +6,7 @@
 
 ## 文档导航
 
-- **[PDF 技术文档（v3.1）](../CodeMentor技术文档.pdf)**：位于仓库同级目录，覆盖系统架构、GraphRAG、学习画布、提示阶梯、部署、API、测试与效果证据，适合提交与打印。
+- **PDF 技术文档（v3.1）**：提交包根目录的 `CodeMentor技术文档.pdf`，覆盖系统架构、GraphRAG、学习画布、提示阶梯、部署、API、测试与效果证据，适合提交与打印（PDF 为提交附件，未纳入 Git；克隆仓库后请向团队获取）。
 - [5 分钟演示脚本](docs/DEMO.md) · [评测与效果证据](docs/eval-report.md) · [商业与社会价值](docs/BUSINESS.md)。
 
 ![教师班级看板](docs/screenshots/teacher-dashboard.png)
