@@ -14,6 +14,7 @@
 
 ## 文档导航
 
+- **第一次接触代码**：直接跳到下面的 [5 分钟读懂这个仓库](#-5-分钟读懂这个仓库)（架构表 → 目录地图 → 请求链路 → 「我要改 X」索引）。
 - **PDF 技术文档（v3.2）**：提交包根目录的 `CodeMentor技术文档.pdf`，覆盖系统架构、GraphRAG、学习画布、提示阶梯、部署、API、测试与效果证据，适合提交与打印（PDF 为提交附件，未纳入 Git；克隆仓库后请向团队获取）。
 - [5 分钟演示脚本](docs/DEMO.md) · [评测与效果证据](docs/eval-report.md) · [商业与社会价值](docs/BUSINESS.md)。
 
@@ -25,9 +26,106 @@
 
 ---
 
+## 🧭 5 分钟读懂这个仓库
+
+### 一句话架构
+
+**零构建前端（原生 ES Modules，无需 Node 即可运行）+ FastAPI 后端 + 每专业一份知识图谱与向量库**。
+前端只做交互与本地状态，后端负责模型网关、Agent 工具调度、GraphRAG 检索、确定性判分与沙箱执行。
+模型 Key 由浏览器随请求头带上来，服务端不保存。
+
+| 层 | 技术 | 入口 |
+|---|---|---|
+| 前端 | 原生 ES Modules + Tailwind 预编译 CSS + 少量 TypeScript 模块 | `frontend/index.html` → `frontend/js/app.js` |
+| 后端 | FastAPI（SSE 流式）+ Pydantic | `backend/app/main.py` |
+| Agent | 自研工具循环（最多 3 轮） | `backend/app/agents/agent_service.py` |
+| 检索 | NetworkX 图谱 + Chroma 向量 + 规则/Embedding 重排 | `backend/app/services/graphrag_service.py` |
+| 判分 | `grading_plan` 冻结后确定性执行（不调模型） | `backend/app/services/grading_service.py` |
+| 存储 | JSON 文件（用户/班级）+ Chroma 目录 + 图谱 JSON | `backend/data/` |
+
+### 目录地图
+
+```
+CodeMentor/
+├─ frontend/                 # 前端（零构建，浏览器直接加载）
+│  ├─ index.html             # 单页骨架：所有面板的 DOM 与内联事件入口
+│  ├─ js/app.js              # 前端总入口：启动、路由（switchTab）、上传、登录态
+│  ├─ js/features/           # 业务域：chat / exam / analytics / classroom / graph / books ...
+│  ├─ js/core/               # 基础设施：env、sse、render、localStore（BKT/错题）、chatStore
+│  ├─ src/                   # TypeScript 源码（编译到 js/，产物提交到仓库）
+│  │  ├─ components/         # 唯一转义实现 html.ts + 原子组件 cards.ts
+│  │  ├─ features/*View.ts   # 纯函数模板：练一练 / 作业 / 学情的 HTML 生成
+│  │  └─ state/store.ts      # 类型化 store（get/set/subscribe）
+│  ├─ css/                   # theme.css（设计系统）+ tailwind.build.css（预编译产物）
+│  ├─ vendor/                # 本地化依赖：marked、DOMPurify、ECharts、KaTeX、transformers
+│  └─ sw.js                  # Service Worker（vendor 缓存优先，HTML/JS 网络优先）
+├─ backend/
+│  ├─ app/main.py            # 应用装配：中间件、路由挂载、静态资源、启动种子
+│  ├─ app/routers/           # HTTP 层：chat / exam / knowledge / books / classroom / code ...
+│  ├─ app/agents/            # Agent 循环与工具定义（含系统提示词）
+│  ├─ app/services/          # 领域实现：graphrag、grading、sandbox、ast、book、video ...
+│  ├─ app/knowledge/         # 知识源协议（KnowledgeSource）、专业注册表、路由与合并
+│  ├─ app/mcp/server.py      # 可选：MCP stdio 工具服务
+│  ├─ data/                  # users.json、classroom.json、graphs/*.json、chroma/、books/
+│  ├─ scripts/               # eval_retrieval.py（检索）、eval_answer_quality.py（回答质量）
+│  ├─ tests/                 # pytest（197 条）
+│  └─ requirements.txt
+├─ e2e/                      # Playwright 端到端（6 条）
+└─ docs/                     # 演示脚本、评测报告、商业价值
+```
+
+### 一次提问是怎么跑通的
+
+1. 用户在 `frontend/index.html` 的输入框提交 → `js/features/chat.js` 调 `POST /api/chat/stream`
+2. `backend/app/routers/chat.py` 校验 Key（请求头 `X-LLM-*`）并把请求交给 `agents/agent_service.py`
+3. Agent 判断需要检索 → 调工具 `search_knowledge` → `app/knowledge/router.py` 按所选专业/书架分发
+4. 每个知识源走 `services/graphrag_service.py`：图谱节点匹配 + Chroma 向量召回 + 重排，返回片段与节点
+5. Agent 把片段拼进上下文再交给模型（`services/llm_service.py`），可再调工具（最多 3 轮）
+6. 后端以 SSE 逐块推送：思考阶段、工具结果、回答正文、引用覆盖元数据
+7. `js/core/sse.js` 解析事件流 → `render.js` 渲染 Markdown（DOMPurify 消毒）→ 气泡里显示来源与「引用 N 处」
+
+出题/判题不同：`/api/exam/generate` 让模型同时产出 `grading_plan`，`/api/exam/grade` 只按该方案确定性判分，不调用模型。
+
+### 我要改 X，该动哪里
+
+| 想做的事 | 改这里 |
+|---|---|
+| 调回答风格 / 系统提示词 | `backend/app/agents/agent_service.py` |
+| 加/改 Agent 工具、调整最大轮数 | `backend/app/agents/agent_service.py` |
+| 改检索召回、重排权重、图谱跳数 | `backend/app/services/graphrag_service.py` |
+| 加知识点 / 调前置关系 | `backend/data/graphs/<major>.json` + `app/knowledge/majors.py` |
+| 接入新的知识源（网盘、外部库） | 实现 `app/knowledge/base.py` 的 `KnowledgeSource`，在 `app/knowledge/registry.py` 注册 |
+| 改题目结构 / 判题方案生成 | `backend/app/services/exam_service.py` |
+| 改判分规则、分数构成 | `backend/app/services/grading_service.py`（改完补 `tests/test_grading*.py`） |
+| 改代码分析规则 / 沙箱限制 | `app/services/ast_service.py`、`app/services/sandbox_service.py` |
+| 改页面行为（非模板） | `frontend/js/features/*.js` |
+| 改页面模板 / 列表渲染 | `frontend/src/features/*View.ts`（**改完必须 `npm run build:frontend`**） |
+| 改设计系统 / 样式 | `frontend/css/theme.css`、`tailwind.source.css`，再 `npm run build:css` |
+| 加接口 | `backend/app/routers/*.py` + 同目录 `tests/test_*.py` |
+| 加前端通用组件 | `frontend/src/components/cards.ts` |
+| 改评测题库 | `backend/scripts/eval_answer_quality.py` 的 `CASES` |
+
+### 三条必须知道的约定
+
+1. **`js/core/`、`js/components/{html,cards}.js`、`js/features/*View.js`、`js/state/` 都是 `tsc` 产物**（源码在 `frontend/src/`）。直接改这些 JS 会在下次 `npm run build:frontend` 被覆盖；`js/features/*.js` 里的业务模块则是手写 JS。
+2. **改了静态资源要递增 `frontend/sw.js` 的 `CACHE` 版本**（当前 `cm-static-v8`），否则老用户会长期命中旧样式/旧脚本。
+3. **后端用例数变了要同步文档**：`README.md` 与本仓库外的《CodeMentor技术文档.pdf》都写着用例数，修改时一起更新。
+
+### 建议阅读顺序
+
+1. 本节的架构表与目录地图（现在）
+2. `backend/app/main.py`：中间件、路由挂载、启动时做了什么
+3. `backend/app/routers/chat.py` 的 `/stream`：一次请求的入口与 SSE 收尾
+4. `backend/app/agents/agent_service.py`：工具循环与提示词
+5. `backend/app/services/graphrag_service.py`：召回 + 重排
+6. `frontend/js/app.js` → `frontend/js/features/chat.js`：前端如何发请求、解析流、渲染
+7. 想改哪块，直接查上面「我要改 X」表
+
+---
+
 ## ✨ 这一版改了什么
 
-相对于旧版，v2 做了八个关键调整：
+相对于旧版，这一版做了十个关键调整：
 
 | 变化 | 说明 |
 |---|---|
@@ -212,12 +310,12 @@ python -m pytest tests -v
 
 ```bash
 npm install
-npm run build:frontend # 编译 frontend/src 核心 TS → frontend/js/core
+npm run build:frontend # 编译 frontend/src 下的 TS → frontend/js（core / components / features / state）
 npm run build:css      # Tailwind 预编译：source.css + tailwind.config.cjs → css/tailwind.build.css
 npm run lint           # ESLint：0 error
 npm run typecheck      # jsconfig checkJs + TS build 配置：0 错误
-npm run format:check   # Prettier：检查 TS 源与新增组件
-npm run test:unit      # Vitest：SSE 解析、对话本地存储、知识范围弹层
+npm run format:check   # Prettier：检查 src 下的 TS 与手写 JS（编译产物不参与格式化）
+npm run test:unit      # Vitest：SSE 解析、本地存储、知识范围弹层、视图模板、store
 npm run build:prod     # Tailwind 预编译 + Vite 生产构建：压缩 + 按需分包，输出 frontend/dist
 npm run test:e2e       # Playwright：首页/图谱画布/画布出题判分/教学模式/公式按需加载/登录 6 条 E2E
 npm run test:lighthouse # Lighthouse CI：性能/可访问性/最佳实践基线（告警）
@@ -354,6 +452,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - **出题练习**：Agent 调 `generate_practice_questions` 工具，按知识点/难度/题型生成选择/判断/编程题，引导学生逐题作答
 - 学习路径：读取请求中携带的**本地学情摘要**（不落服务端），结合图谱前置关系
 - 截图答疑：需智谱 GLM；视觉模型只做转写，随后进入同一条 Agent + GraphRAG 链路，回答带来源；识别结果里含代码时会出现「分析识别出的代码（AST）」按钮
+- 视频讲解：上传本地教学视频（≤60MB，需登录）→ 服务端 ffmpeg 抽 3 张关键帧 → 逐帧转写 → 走同一条 Agent 链路；原视频不上传云端，缺 ffmpeg 时提示改用截图
 - 语音提问：Chrome / Edge Web Speech API
 - 思考步骤条：SSE `status` 旁路事件，不进入正文；等待工具/模型超过 15 秒时发送心跳，避免反向代理按空闲超时掐断
 - 断流保护：连接提前中断时提示「回答中断」并给出「重试本次回答」按钮；回答完成后显示本轮用时（秒）
@@ -671,11 +770,12 @@ python -m pytest tests -v
 - 代码执行接口（`/api/code/execute`、`/api/code/test`）需要登录后才可用；判题接口 `/api/exam/grade` 为支持游客练习保持开放，但已限制单次用例数（≤20）与单条长度（≤4000 字符），代码仍在沙箱内执行。
 - Docker 镜像未内置 docker CLI，`SANDBOX_MODE=auto` 会退化 subprocess；需要强隔离时请另行扩展。
 - 个人学情存在浏览器，清理浏览器数据/换设备会丢失；请使用导出/导入。
-- 前端核心模块已用 TypeScript 编写并编译为 ES Modules，其余模块仍为原生 ES Modules；规模再大建议迁移到 Vue/React。
+- 前端基础设施（`core/`）、视图模板（`features/*View.ts`）、原子组件与状态（`components/`、`state/`）已用 TypeScript 编写并编译为 ES Modules；业务模块（`features/*.js`）仍是手写原生 JS，规模再大建议整体迁移到 Vue / React。
 - JSON 存储已做原子写入 + 进程内锁，但仍是单进程方案；多实例部署需迁移 SQLite/PostgreSQL。
 - 目前只支持 DeepSeek / 智谱两个 provider 预设；没有本地 Ollama 直连。
 - 端侧语义检索使用中文模型 bge-small-zh-v1.5（量化后约 24 MB），实测「红黑树」查询首位即「红黑树」（相似 65%）；首次使用需从镜像下载模型，网络过慢时会在 120 秒后提示超时并自动回退服务端检索。
 - 个人练习/作业接口的防滥用仍需根据部署场景继续加强。
+- 视频讲解依赖本机 ffmpeg（可选安装），未安装时该入口会提示并引导改用截图；当前只抽 3 张关键帧，适合几分钟的教学片段，长视频（如整节网课）会被截断，只覆盖开头/中段/结尾。
 
 ---
 
