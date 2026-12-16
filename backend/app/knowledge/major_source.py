@@ -5,13 +5,16 @@ from typing import Optional
 
 from app.knowledge.base import KnowledgeChunk, KnowledgeResult
 from app.knowledge.majors import get_major
-from app.services.graphrag_service import get_graphrag
 
 
 class MajorKnowledgeSource:
     kind = "major"
 
     def __init__(self, major_id: str):
+        # 延迟导入：graphrag_service 会经 graph_service → knowledge.registry 反向依赖本模块，
+        # 在模块顶层导入会形成循环（先 import graphrag_service 的脚本会直接 ImportError）
+        from app.services.graphrag_service import get_graphrag
+
         major = get_major(major_id)
         if major is None:
             raise ValueError(f"未知专业: {major_id}")

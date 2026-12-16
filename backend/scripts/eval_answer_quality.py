@@ -229,7 +229,8 @@ async def _answer_with_model(case: dict, *, base_url: str, key: str, model: str)
     from app.services.graphrag_service import get_graphrag
 
     graph = get_graphrag(case["major"])
-    retrieved = await graph.retrieve(case["question"], top_k=5)
+    # 注意：retrieve 的参数名是 vector_top_k / node_top_k，没有 top_k
+    retrieved = await graph.retrieve(case["question"], vector_top_k=5, node_top_k=5)
     context = graph.format_for_llm(retrieved, max_chunks=3)
     prompt = (
         "你是计算机与理工科课程的助教。请依据下面的教材片段回答，"

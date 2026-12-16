@@ -1,7 +1,12 @@
 """回答质量评测脚本：题库与指标逻辑自检（不调用任何模型）。"""
+import asyncio
+
+import httpx
+
 from scripts.eval_answer_quality import (
     CASES,
     MAJORS,
+    _answer_with_model,
     coverage,
     has_citation,
     leaked_system_prompt,
@@ -78,3 +83,61 @@ def test_dataset_validation_reports_problems():
     assert any("id 缺失或重复" in p for p in problems)
     assert any("要点少于 2 条" in p for p in problems)
     assert any("用例数不足" in p for p in problems)
+
+
+class _FakeGraph:
+    """记录 retrieve 入参，确保与 GraphRAGService 的真实签名一致。"""
+
+    def __init__(self):
+        self.kwargs = None
+
+    async def retrieve(self, query, **kwargs):
+        self.kwargs = kwargs
+        return {"nodes": [], "chunks": []}
+
+    def format_for_llm(self, retrieved, max_chunks=4):
+        return "教材片段"
+
+
+class _FakeResponse:
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return {"choices": [{"message": {"content": "答案正文 参考来源：栈"}}]}
+
+
+class _FakeClient:
+    def __init__(self, *args, **kwargs):
+        self.payload = None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def post(self, url, json=None, headers=None):
+        self.payload = {"url": url, "json": json, "headers": headers}
+        return _FakeResponse()
+
+
+def test_answer_with_model_matches_graphrag_signature(monkeypatch):
+    """回归：retrieve 的参数名是 vector_top_k / node_top_k，写成 top_k 会直接 TypeError。"""
+    import app.services.graphrag_service as graph_mod
+
+    fake_graph = _FakeGraph()
+    monkeypatch.setattr(graph_mod, "get_graphrag", lambda _major: fake_graph)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **kw: _FakeClient())
+
+    answer = asyncio.run(
+        _answer_with_model(
+            {"id": "q1", "major": "cs", "question": "栈是什么"},
+            base_url="https://example.com/v4",
+            key="sk-test",
+            model="glm-4-flash",
+        )
+    )
+
+    assert "参考来源" in answer
+    assert fake_graph.kwargs == {"vector_top_k": 5, "node_top_k": 5}
