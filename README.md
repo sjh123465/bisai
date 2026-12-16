@@ -193,7 +193,7 @@ python -m ruff check app tests scripts
 python -m pytest tests -v
 ```
 
-当前测试集 **167 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 6 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **179 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 6 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -438,10 +438,10 @@ X-LLM-Model: <可选，覆盖预设模型>
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/code/analyze` | AST 分析 |
-| POST | `/api/code/style` | PEP8 检查 |
-| POST | `/api/code/execute` | 沙箱执行 |
-| POST | `/api/code/test` | 沙箱 + 测试用例 |
+| POST | `/api/code/analyze` | AST 分析（公开，不执行代码） |
+| POST | `/api/code/style` | PEP8 检查（公开） |
+| POST | `/api/code/execute` | 沙箱执行 🔐（需登录） |
+| POST | `/api/code/test` | 沙箱 + 测试用例 🔐（需登录） |
 | GET | `/api/knowledge/majors` | 可选专业列表（节点 / 关系 / 片段数） |
 | GET | `/api/knowledge/graph?major=` | 完整图谱（`major` 缺省 `cs`；支持 ETag / `If-None-Match` 返回 304） |
 | GET | `/api/knowledge/search?query=&major=` | 节点搜索（按专业） |
@@ -578,7 +578,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **167 个后端用例 + 13 个前端用例 + 6 条 E2E，全部通过**（后端约 20–40 秒，前端约 3 秒，E2E 约 11 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
+当前共 **179 个后端用例 + 13 个前端用例 + 6 条 E2E，全部通过**（后端约 20–40 秒，前端约 3 秒，E2E 约 13 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
 
 覆盖：
 
@@ -618,7 +618,8 @@ python -m pytest tests -v
 
 ## 已知限制
 
-- 沙箱是**比赛演示级安全**，不是生产级隔离；不要公网裸奔代码执行接口。
+- 沙箱是**比赛演示级安全**，不是生产级隔离；未配置 `AUTH_SECRET` 时服务端会打印告警（内置开发密钥可被伪造 Token），公网部署前务必设置。
+- 代码执行接口（`/api/code/execute`、`/api/code/test`）需要登录后才可用；判题接口 `/api/exam/grade` 为支持游客练习保持开放，但已限制单次用例数（≤20）与单条长度（≤4000 字符），代码仍在沙箱内执行。
 - Docker 镜像未内置 docker CLI，`SANDBOX_MODE=auto` 会退化 subprocess；需要强隔离时请另行扩展。
 - 个人学情存在浏览器，清理浏览器数据/换设备会丢失；请使用导出/导入。
 - 前端核心模块已用 TypeScript 编写并编译为 ES Modules，其余模块仍为原生 ES Modules；规模再大建议迁移到 Vue/React。

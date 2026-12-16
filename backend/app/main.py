@@ -24,6 +24,14 @@ async def lifespan(app: FastAPI):
     cfg = get_settings()
     os.makedirs(cfg.data_dir, exist_ok=True)
 
+    # 未配置 AUTH_SECRET 时用的是固定开发密钥，Token 可被伪造，必须显式告警
+    from app.core.security import using_default_secret
+    if using_default_secret():
+        logger.warning(
+            "⚠️ 未配置 AUTH_SECRET，正在使用内置开发密钥；仅限本地演示，"
+            "对公网开放前请在 backend/.env 设置随机 AUTH_SECRET"
+        )
+
     # 延迟导入避免循环
     try:
         from app.core.seed_knowledge import init_knowledge_base

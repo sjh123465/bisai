@@ -19,13 +19,25 @@ EXEMPT_PATHS = {"/", "/health", "/favicon.ico"}
 class RateLimiter:
     """独立类，便于单测"""
 
+    # 每 N 次检查清理一次过期桶，避免大量不同 IP 让字典无限增长
+    _SWEEP_EVERY = 256
+
     def __init__(self, limit_per_min: int):
         self.limit = limit_per_min
         self._buckets: dict[str, deque] = defaultdict(deque)
+        self._checks = 0
+
+    def _sweep(self, now: float) -> None:
+        stale = [key for key, dq in self._buckets.items() if not dq or dq[-1] <= now - 60]
+        for key in stale:
+            self._buckets.pop(key, None)
 
     def check(self, key: str) -> tuple[bool, int]:
         """返回 (是否放行, 剩余额度)。窗口 60s 滑动。"""
         now = time.time()
+        self._checks += 1
+        if self._checks % self._SWEEP_EVERY == 0:
+            self._sweep(now)
         dq = self._buckets[key]
         while dq and dq[0] <= now - 60:
             dq.popleft()

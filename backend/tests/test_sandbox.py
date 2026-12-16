@@ -25,6 +25,61 @@ def test_dangerous_import_blocked():
     assert "禁止导入" in r.error
 
 
+def test_dangerous_import_after_semicolon_blocked():
+    """同一行用分号接 import，旧的正则只看行首会漏掉"""
+    r = execute_python("x = 1; import os", timeout=5)
+    assert r.success is False
+    assert "禁止导入" in r.error
+
+
+def test_dunder_import_blocked():
+    r = execute_python("__import__('os').system('echo hi')", timeout=5)
+    assert r.success is False
+    assert "禁止" in r.error
+
+
+def test_importlib_blocked():
+    r = execute_python("import importlib\nimportlib.import_module('os')", timeout=5)
+    assert r.success is False
+    assert "禁止导入" in r.error
+
+
+def test_subclass_escape_blocked():
+    r = execute_python("print(().__class__.__bases__)", timeout=5)
+    assert r.success is False
+    assert "禁止" in r.error
+
+
+def test_exec_string_bypass_blocked():
+    """exec 里的字符串不会被二次 AST 解析，必须直接拒绝动态执行"""
+    r = execute_python("exec(\"import os; os.system('echo hi')\")", timeout=5)
+    assert r.success is False
+    assert "禁止" in r.error
+
+
+def test_file_write_blocked():
+    """服务端 subprocess 模式不能让用户代码改写仓库数据文件"""
+    r = execute_python("open('data/users.json', 'w').write('{}')", timeout=5)
+    assert r.success is False
+    assert "open" in r.error
+
+
+def test_syntax_error_still_reports_runtime():
+    """语法错误不应被安全校验误判为危险代码"""
+    r = execute_python("def broken(:\n    pass", timeout=5)
+    assert r.success is False
+    assert "SyntaxError" in r.error or "Error" in r.error
+
+
+def test_test_cases_limited_in_number():
+    """用例数量超限时截断，避免判题接口被当成压测入口"""
+    code = "print(input())\n"
+    cases = [{"input": str(i), "expected": str(i)} for i in range(30)]
+    res = run_test_cases(code, cases)
+    assert res["total"] == 20
+    assert res["passed"] == 20
+
+
 def test_test_cases_pass():
     code = "n = int(input())\nprint(n * 2)\n"
     res = run_test_cases(code, [

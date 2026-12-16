@@ -9,8 +9,12 @@ from typing import Optional
 import chromadb
 from app.core.config import get_settings
 from app.core.logger import get_logger
-from app.knowledge.majors import MAJORS
 from app.services.embedding_service import embed_local, embedding_signature
+
+# 注意：不要在模块顶层 import app.knowledge.majors。
+# knowledge 包会加载 registry → major_source → graphrag_service → 本模块，
+# 在「先 import vector_service」的场景下会形成循环引用并报 ImportError。
+# 专业校验改为在 __init__ 内延迟导入。
 
 logger = get_logger("vector")
 
@@ -18,15 +22,41 @@ logger = get_logger("vector")
 INDEX_VERSION = "bge512-v3"
 
 
+_clients: dict = {}
+
+
+def _major_ids() -> set[str]:
+    """延迟导入专业知识列表，避免模块级循环引用。"""
+    from app.knowledge.majors import MAJORS
+
+    return set(MAJORS)
+
+
+def get_chroma_client(path: Optional[str] = None):
+    """按持久化目录缓存 PersistentClient（同一目录只开一个）。
+
+    Chroma 的持久化目录不能被多个 client 同时持有：书架与四专业知识库
+    如果各建一个 client，删除/新增集合会让另一方缓存的 segment reader 失效，
+    表现为 “Error creating hnsw segment reader: Nothing found on disk”。
+    按目录缓存既能共用，又保证不同目录（如单测临时目录）互不干扰。
+    """
+    chroma_path = os.path.abspath(path or get_settings().chroma_dir)
+    client = _clients.get(chroma_path)
+    if client is None:
+        os.makedirs(chroma_path, exist_ok=True)
+        client = chromadb.PersistentClient(path=chroma_path)
+        _clients[chroma_path] = client
+    return client
+
+
 class VectorStore:
     def __init__(self, major_id: str = "cs"):
-        if major_id not in MAJORS:
+        if major_id not in _major_ids():
             raise ValueError(f"未知专业: {major_id}")
         self.cfg = get_settings()
         self.major_id = major_id
         self.collection_name = f"major_{major_id}"
-        os.makedirs(self.cfg.chroma_dir, exist_ok=True)
-        self.client = chromadb.PersistentClient(path=self.cfg.chroma_dir)
+        self.client = get_chroma_client()
         model_name, dim = embedding_signature()
         self._meta = {
             "hnsw:space": "cosine",
@@ -94,18 +124,33 @@ class VectorStore:
         logger.info(f"📥 批量添加 {len(docs)} 条文档（bge-small）")
 
     async def query(self, query_text: str, top_k: int = 5) -> list[dict]:
-        if self.collection.count() == 0:
-            return []
         embeddings = embed_local([query_text], is_query=True)
         try:
+            total = self.collection.count()
+            if total == 0:
+                return []
             results = self.collection.query(
                 query_embeddings=embeddings,
-                n_results=min(top_k, self.collection.count()),
+                n_results=min(top_k, total),
                 include=["documents", "metadatas", "distances"],
             )
         except Exception as e:
-            logger.warning(f"向量检索失败（可能需要删除 data/chroma 重建）: {e}")
-            return []
+            # 集合句柄可能因重建/并发写入失效：重新打开一次再试，
+            # 避免一次瞬时错误直接让回答丢掉全部检索来源
+            logger.warning(f"向量检索失败，尝试重新打开集合: {e}")
+            try:
+                self.collection = self.client.get_collection(self.collection_name)
+                total = self.collection.count()
+                if total == 0:
+                    return []
+                results = self.collection.query(
+                    query_embeddings=embeddings,
+                    n_results=min(top_k, total),
+                    include=["documents", "metadatas", "distances"],
+                )
+            except Exception as retry_err:
+                logger.error(f"向量检索失败（需要重建 data/chroma）: {retry_err}")
+                return []
         out = []
         ids = results.get("ids", [[]])[0]
         docs = results.get("documents", [[]])[0]

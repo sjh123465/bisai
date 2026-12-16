@@ -1,4 +1,5 @@
 """对话路由 — 核心 SSE 流式接口"""
+import asyncio
 import json
 import re
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -8,11 +9,13 @@ from typing import Optional, List
 from app.agents.agent_service import get_agent, SOURCES_SENTINEL, STATUS_SENTINEL
 from app.core.config import get_settings
 from app.core.llm_config import LLMConfig, require_llm_config
+from app.core.logger import get_logger
 from app.core.ratelimit import RateLimiter, client_ip
 from app.core.security import get_optional_user
 from app.core.sse import HEARTBEAT, stream_with_heartbeat
 
 router = APIRouter(prefix="/api/chat", tags=["对话"])
+logger = get_logger("chat")
 
 # 对话接口单独限流：按用户（未登录按 IP），避免用户自己的 Key 被刷
 _chat_limiter = RateLimiter(get_settings().chat_rate_limit_per_min)
@@ -32,21 +35,22 @@ def _enforce_chat_limit(request: Request, user: Optional[dict]) -> None:
 
 
 class ChatMessage(BaseModel):
-    role: str
-    content: str
+    role: str = Field(..., max_length=16)
+    content: str = Field(..., max_length=8000)
 
 
 class ChatRequest(BaseModel):
-    message: str = Field(..., description="用户当前消息")
-    code: Optional[str] = Field(None, description="可选：用户提交的代码")
-    history: Optional[List[ChatMessage]] = Field(None, description="可选：历史对话")
+    # 上下文字段都设上限：对话接口对游客开放，避免超长 body 占满内存或耗尽用户 Key 额度
+    message: str = Field(..., max_length=8000, description="用户当前消息")
+    code: Optional[str] = Field(None, max_length=20000, description="可选：用户提交的代码")
+    history: Optional[List[ChatMessage]] = Field(None, max_length=40, description="可选：历史对话")
     # 浏览器本地个人学情摘要；仅本次请求用于个性化，服务端不持久化
     profile: Optional[dict] = Field(None, description="可选：本地学情摘要")
     # 本次知识范围：勾选的专业（cs / math / physics / econ），可多选
-    majors: Optional[List[str]] = Field(None, description="可选：本次检索的专业列表")
+    majors: Optional[List[str]] = Field(None, max_length=8, description="可选：本次检索的专业列表")
     # 兼容旧客户端的知识源 ID（builtin / books / major:<id>）
-    knowledge_sources: Optional[List[str]] = Field(None, description="可选：本次使用的知识源")
-    book_ids: Optional[List[str]] = Field(None, description="可选：本次使用的书籍 ID")
+    knowledge_sources: Optional[List[str]] = Field(None, max_length=20, description="可选：本次使用的知识源")
+    book_ids: Optional[List[str]] = Field(None, max_length=50, description="可选：本次使用的书籍 ID")
     # 教学交互模式：direct=直接讲解（默认），socratic=苏格拉底引导，teach_back=学生讲、AI 指漏洞
     mode: Optional[str] = Field("direct", description="direct / socratic / teach_back")
     # 苏格拉底提示阶梯 1-4：追问 / 提示 / 反例 / 总结
@@ -80,6 +84,18 @@ def _sse(data: dict) -> str:
     return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+async def _guarded_stream(source):
+    """把上游异常转成可见提示：SSE 响应头已发出，抛异常只会让前端静默卡住。"""
+    try:
+        async for chunk in source:
+            yield chunk
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — 需要兜住任意上游失败
+        logger.warning("对话流中断: %s", exc, exc_info=True)
+        yield "\n\n> ⚠️ 生成中断：上游模型或工具调用失败，请检查模型 Key / 网络后重试。"
+
+
 @router.post("/stream")
 async def chat_stream(
     req: ChatRequest,
@@ -110,7 +126,7 @@ async def chat_stream(
             mode=req.mode or "direct", hint_level=req.hint_level or 1,
         )
         async for chunk in stream_with_heartbeat(
-            source,
+            _guarded_stream(source),
             interval=HEARTBEAT_SECONDS,
             is_disconnected=request.is_disconnected,
         ):

@@ -36,3 +36,22 @@ def test_describe_endpoint_rejects_non_vision_provider(client):
     body = r.json()
     assert body["ok"] is False
     assert "glm" in body["message"].lower()
+
+
+def test_describe_service_rejects_oversized_image():
+    """超大 base64 图片在调用模型前就被拒绝，避免内存与额度被滥用"""
+    cfg = _cfg(vision_model="glm-4v-flash")
+    huge = "A" * (8 * 1024 * 1024 + 1)
+    result = asyncio.run(get_multimodal(cfg).describe_image(huge))
+    assert result["ok"] is False
+    assert "过大" in result["message"]
+
+
+def test_describe_endpoint_rejects_empty_image(client):
+    r = client.post(
+        "/api/multimodal/describe",
+        json={"image": ""},
+        headers={"X-LLM-Provider": "zhipu", "X-LLM-Key": "sk-test-123456"},
+    )
+    assert r.status_code == 200
+    assert r.json()["ok"] is False

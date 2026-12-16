@@ -539,6 +539,12 @@ Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, dismiss
     const code = document.getElementById('code-input').value;
     if (!code.trim()) return showToast('请先输入代码', 'info');
     const out = document.getElementById('code-output');
+    // 执行接口需要登录：沙箱会真正在本机跑代码，不能对匿名访问者开放
+    if (!localStorage.getItem('cm_token')) {
+      out.classList.add('hidden');
+      showLoginHint('运行代码需要先登录（演示账号 teacher/123456 或 student/123456）');
+      return;
+    }
     out.classList.remove('hidden');
     out.textContent = '沙箱执行中...';
     try {
@@ -546,7 +552,15 @@ Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, dismiss
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({code})
       });
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
+      if (resp.status === 401) {
+        out.textContent = '请先登录后再运行代码。';
+        return;
+      }
+      if (!resp.ok) {
+        out.textContent = '执行失败：' + (data.detail || ('HTTP ' + resp.status));
+        return;
+      }
       out.textContent = data.success
         ? `执行成功 (${data.execution_time}s)\n\n${data.output || '(无输出)'}`
         : `执行失败\n\n${data.output || ''}\n${data.error || ''}`;

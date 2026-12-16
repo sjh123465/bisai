@@ -1,6 +1,6 @@
 """出题与批改路由"""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
 from app.core.llm_config import LLMConfig, require_llm_config
 from app.knowledge.majors import normalize_major_id
@@ -42,8 +42,8 @@ class GradeRequest(BaseModel):
     # 个人练习是浏览器本地数据，判题时把题目快照（含 grading_plan）随请求发来；
     # 班级作业则由服务端从快照读取，不经过这个接口。
     question: dict
-    answer: Optional[str] = None
-    code: Optional[str] = None
+    answer: Optional[str] = Field(None, max_length=20000)
+    code: Optional[str] = Field(None, max_length=20000)
 
 
 @router.post("/generate")

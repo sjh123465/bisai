@@ -22,6 +22,8 @@ DESCRIBE_PROMPT = (
 )
 
 MAX_DESCRIPTION_CHARS = 8000
+# base64 图片上限约 8 MB（≈6 MB 原图），避免超大请求占用内存并转发给模型
+MAX_IMAGE_CHARS = 8 * 1024 * 1024
 
 
 class MultimodalService:
@@ -43,6 +45,14 @@ class MultimodalService:
         image_b64: base64 编码的图片（可带 data: 前缀）
         hint: 用户关注点，用于决定提取重点
         """
+        if not image_b64:
+            return {"ok": False, "message": "未收到图片内容，请重新上传。"}
+        if len(image_b64) > MAX_IMAGE_CHARS:
+            return {
+                "ok": False,
+                "message": f"图片过大（上限约 {MAX_IMAGE_CHARS // (1024 * 1024)}MB），请压缩或裁剪后再上传。",
+            }
+
         vendor = self._resolve_vendor()
         if vendor is None:
             return {

@@ -1,4 +1,8 @@
 """API 集成测试 — 健康检查 / 认证流 / 权限守卫 / 限流响应头"""
+import pytest
+from pydantic import ValidationError
+
+from app.routers.chat import ChatRequest
 
 
 def test_health(client):
@@ -108,11 +112,30 @@ def test_knowledge_search_open(client):
     assert r.status_code == 200
 
 
-def test_sandbox_execute_open(client):
-    r = client.post("/api/code/execute", json={"code": "print('api ok')", "language": "python"})
+def test_sandbox_execute_requires_login(client, student_headers):
+    # 执行接口在本机跑真实代码，必须登录；匿名一律 401
+    payload = {"code": "print('api ok')", "language": "python"}
+    assert client.post("/api/code/execute", json=payload).status_code == 401
+    r = client.post("/api/code/execute", json=payload, headers=student_headers)
     assert r.status_code == 200
     data = r.json()
     assert "api ok" in (data.get("output") or data.get("result", {}).get("output", ""))
+
+
+def test_code_analyze_stays_public(client):
+    # 纯静态分析不执行代码，游客可用
+    r = client.post("/api/code/analyze", json={"code": "for i in range(3):\n    print(i)"})
+    assert r.status_code == 200
+
+
+def test_chat_request_rejects_oversized_payload():
+    """对话接口对游客开放，消息与历史必须有上限，避免超长 body 占满内存"""
+    with pytest.raises(ValidationError):
+        ChatRequest(message="x" * 8001)
+    with pytest.raises(ValidationError):
+        ChatRequest(message="ok", history=[{"role": "user", "content": "hi"}] * 41)
+    # 边界内应正常通过
+    assert ChatRequest(message="ok").message == "ok"
 
 
 def test_ratelimit_header_present(client):

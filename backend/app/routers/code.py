@@ -1,30 +1,36 @@
-"""代码分析 & 沙箱执行路由"""
-from fastapi import APIRouter
-from pydantic import BaseModel
+"""代码分析 & 沙箱执行路由
+
+分析/风格检查是纯静态解析，允许匿名调用；
+执行与测试用例会真正在本机跑代码，必须登录后使用，避免接口被当成公开的
+远程代码执行入口（演示环境默认 subprocess 模式，黑名单只是软防线）。
+"""
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 from typing import List
+from app.core.security import get_current_user
 from app.services.ast_service import analyze_code, features_to_text
-from app.services.sandbox_service import execute_python, run_test_cases
+from app.services.sandbox_service import MAX_SOURCE_CHARS, execute_python, run_test_cases
 
 router = APIRouter(prefix="/api/code", tags=["代码分析"])
 
 
 class CodeRequest(BaseModel):
-    code: str
+    code: str = Field(..., max_length=MAX_SOURCE_CHARS)
 
 
 class TestCase(BaseModel):
-    input: str = ""
-    expected: str
+    input: str = Field("", max_length=4000)
+    expected: str = Field(..., max_length=4000)
 
 
 class CodeWithTests(BaseModel):
-    code: str
-    test_cases: List[TestCase]
+    code: str = Field(..., max_length=MAX_SOURCE_CHARS)
+    test_cases: List[TestCase] = Field(..., max_length=20)
 
 
 @router.post("/analyze")
 async def analyze(req: CodeRequest):
-    """AST 静态分析"""
+    """AST 静态分析（不执行代码）"""
     feats = analyze_code(req.code)
     return {
         "features": feats.__dict__,
@@ -33,8 +39,8 @@ async def analyze(req: CodeRequest):
 
 
 @router.post("/execute")
-async def execute(req: CodeRequest):
-    """沙箱执行 Python 代码"""
+async def execute(req: CodeRequest, _user: dict = Depends(get_current_user)):
+    """沙箱执行 Python 代码（需登录）"""
     result = execute_python(req.code)
     return {
         "success": result.success,
@@ -46,8 +52,8 @@ async def execute(req: CodeRequest):
 
 
 @router.post("/test")
-async def run_tests(req: CodeWithTests):
-    """运行测试用例"""
+async def run_tests(req: CodeWithTests, _user: dict = Depends(get_current_user)):
+    """运行测试用例（需登录）"""
     cases = [{"input": tc.input, "expected": tc.expected} for tc in req.test_cases]
     return run_test_cases(req.code, cases)
 

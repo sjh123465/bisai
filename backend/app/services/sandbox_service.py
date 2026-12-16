@@ -21,6 +21,9 @@ logger = get_logger("sandbox")
 # 单次提交与单路输出的硬上限，避免大代码/死循环打印拖垮进程
 MAX_SOURCE_CHARS = 20_000
 MAX_OUTPUT_CHARS = 20_000
+# 判题用例上限：判分接口对未登录用户开放，防止被当作压测/爆破入口
+MAX_TEST_CASES = 20
+MAX_CASE_CHARS = 4_000
 
 
 def _audit(source: str, mode: str, timeout: int, result: "ExecuteResult") -> None:
@@ -153,13 +156,63 @@ def _run(cmd: list[str], input_data: str, timeout: int) -> ExecuteResult:
         return ExecuteResult(success=False, error=str(e))
 
 
+# 反射逃逸常用入口：即使不写 import，也能拿到 os / 文件 / 子进程
+ESCAPE_NAMES = {
+    "__import__", "__builtins__", "__globals__", "__subclasses__",
+    "__bases__", "__mro__", "__getattribute__", "__dict__",
+}
+ESCAPE_ATTRS = {"import_module", "run_path", "system", "popen", "spawn", "fork"}
+MODULE_ROOTS = DANGEROUS_MODULES | {"importlib", "builtins", "runpy", "pty", "platform"}
+# 动态执行与文件读写：subprocess 模式下直接在服务端跑，能绕过 AST 检查（exec 里的字符串
+# 不会被再次解析），也可能改写仓库里的 JSON 数据，因此一并拒绝。
+BLOCKED_BUILTINS = {"exec", "eval", "compile", "open"}
+
+
 def _check_dangerous_imports(source: str) -> Optional[str]:
-    """简单的危险模块检测（文本级，不做 AST 解析以避免额外开销）"""
+    """危险模块 / 反射逃逸检测。
+
+    只用文本匹配会漏掉 `x = 1; import os`、`__import__('os')`、
+    `importlib.import_module('os')` 这类写法，因此优先走 AST；
+    语法错误（用户代码本来就不合法）时退回逐行文本匹配。
+    """
+    import ast
     import re
-    for mod in DANGEROUS_MODULES:
-        # 匹配 import xxx 或 from xxx import yyy
-        if re.search(rf'(?:^|\n)\s*(?:import|from)\s+{re.escape(mod)}\b', source):
-            return f"禁止导入模块: {mod}"
+
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        for mod in MODULE_ROOTS:
+            # 同行多个语句用 ; 分隔，边界要覆盖行首、换行与分号
+            if re.search(rf"(?:^|[;\n])\s*(?:import|from)\s+{re.escape(mod)}\b", source):
+                return f"禁止导入模块: {mod}"
+        for name in ESCAPE_NAMES:
+            if name in source:
+                return f"禁止使用反射入口: {name}"
+        for name in BLOCKED_BUILTINS:
+            if re.search(rf"\b{name}\s*\(", source):
+                return f"禁止调用 {name}（动态执行 / 文件操作）"
+        return None
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                if root in MODULE_ROOTS:
+                    return f"禁止导入模块: {root}"
+        elif isinstance(node, ast.ImportFrom):
+            root = (node.module or "").split(".")[0]
+            if root in MODULE_ROOTS:
+                return f"禁止导入模块: {root}"
+        elif isinstance(node, ast.Name):
+            if node.id in ESCAPE_NAMES:
+                return f"禁止使用反射入口: {node.id}"
+            if node.id in BLOCKED_BUILTINS:
+                return f"禁止调用 {node.id}（动态执行 / 文件操作）"
+        elif isinstance(node, ast.Attribute):
+            if node.attr in {"__globals__", "__subclasses__", "__bases__", "__mro__", "__builtins__"}:
+                return f"禁止使用反射入口: {node.attr}"
+            if node.attr in ESCAPE_ATTRS:
+                return f"禁止调用高风险方法: {node.attr}"
     return None
 
 
@@ -233,6 +286,9 @@ def run_test_cases(source: str, test_cases: list[dict]) -> dict:
     mode = _pick_mode()
     if len(source) > MAX_SOURCE_CHARS:
         return {"passed": 0, "total": 0, "error": f"代码过长（上限 {MAX_SOURCE_CHARS} 字符）", "details": []}
+    # 用例数量与单条数据都限流：判题接口对未登录用户开放，避免被当成压测入口
+    if len(test_cases) > MAX_TEST_CASES:
+        test_cases = test_cases[:MAX_TEST_CASES]
     if mode == "subprocess":
         danger = _check_dangerous_imports(source)
         if danger:
@@ -248,24 +304,19 @@ def run_test_cases(source: str, test_cases: list[dict]) -> dict:
             f.write(source)
 
         for i, tc in enumerate(test_cases):
-            input_data = tc.get("input", "")
-            expected = tc.get("expected", "")
+            input_data = str(tc.get("input", ""))[:MAX_CASE_CHARS]
+            expected = str(tc.get("expected", ""))[:MAX_CASE_CHARS]
             if mode == "docker":
-                res = _run(_docker_cmd(tmp_file, cfg.sandbox_docker_image), input_data, 5)
-                stdout, stderr, code, timed_out = res.output, res.error, (0 if res.success else 1), res.timed_out
+                cmd = _docker_cmd(tmp_file, cfg.sandbox_docker_image)
             else:
-                try:
-                    proc = subprocess.run(
-                        [sys.executable, tmp_file],
-                        input=input_data,
-                        capture_output=True,
-                        text=True,
-                        timeout=5,
-                        env={"PATH": os.environ.get("PATH", ""), "PYTHONIOENCODING": "utf-8"},
-                    )
-                    stdout, stderr, code, timed_out = proc.stdout, proc.stderr, proc.returncode, False
-                except subprocess.TimeoutExpired:
-                    stdout, stderr, code, timed_out = "", "执行超时", 1, True
+                cmd = [sys.executable, tmp_file]
+            # 统一走 _run：POSIX 下带资源限制，输出统一截断
+            res = _run(cmd, input_data, min(5, cfg.sandbox_timeout))
+            stdout, stderr = res.output, res.error
+            code = 0 if res.success else 1
+            timed_out = res.timed_out
+            if timed_out:
+                stderr = stderr or "执行超时"
 
             actual = (stdout or "").strip()
             is_pass = code == 0 and actual == expected.strip() and not timed_out

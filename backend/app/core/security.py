@@ -53,6 +53,11 @@ def _secret() -> str:
     return cfg.auth_secret or "codementor-dev-secret-change-me"
 
 
+def using_default_secret() -> bool:
+    """未配置 AUTH_SECRET 时使用固定开发密钥，任何人可伪造 Token——启动时需告警。"""
+    return not (get_settings().auth_secret or "").strip()
+
+
 def create_token(username: str, role: str) -> str:
     payload = json.dumps({"u": username, "r": role, "exp": int(time.time()) + TOKEN_TTL_SECONDS})
     raw = base64.urlsafe_b64encode(payload.encode()).decode()
@@ -154,7 +159,8 @@ def get_current_user(request: Request) -> dict:
     user = get_user_store().get(payload["u"])
     if not user:
         raise HTTPException(status_code=401, detail="用户不存在")
-    return {"username": payload["u"], "role": payload["r"]}
+    # 角色以用户库为准：Token 24 小时有效，期间账号被降权时不应继续拿到旧权限
+    return {"username": payload["u"], "role": user.get("role") or payload.get("r") or "student"}
 
 
 def get_optional_user(request: Request) -> Optional[dict]:
@@ -168,7 +174,7 @@ def get_optional_user(request: Request) -> Optional[dict]:
     user = get_user_store().get(payload["u"])
     if not user:
         return None
-    return {"username": payload["u"], "role": payload["r"]}
+    return {"username": payload["u"], "role": user.get("role") or payload.get("r") or "student"}
 
 
 def require_role(*roles: str):

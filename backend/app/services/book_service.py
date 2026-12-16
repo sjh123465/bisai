@@ -19,8 +19,6 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-import chromadb
-
 from app.core.config import get_settings
 from app.core.logger import get_logger
 from app.services.book_parser import (
@@ -73,7 +71,10 @@ class BookService:
         self._ingesting: set[str] = set()
         self._books: dict[str, dict] = self._load_index()
         self._recover_interrupted()
-        self.client = chromadb.PersistentClient(path=self.cfg.chroma_dir)
+        # 与专业知识库共用同一个 Chroma client，避免同目录多 client 互相失效。
+        # 延迟导入：knowledge 注册表 → book_source → 本模块 → vector_service 会构成循环引用。
+        from app.services.vector_service import get_chroma_client
+        self.client = get_chroma_client(self.cfg.chroma_dir)
 
     def _recover_interrupted(self):
         """单进程 JSON 存储：重启后把中断的处理任务标记失败，允许重建索引。"""

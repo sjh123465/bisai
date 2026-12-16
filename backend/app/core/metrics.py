@@ -10,6 +10,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 
 class Metrics:
+    # 端点维度上限：路径含用户可控段（book_id / node_id），不设上限会被随机路径撑爆内存
+    MAX_PATH_KEYS = 200
+
     def __init__(self):
         self.started_at = time.time()
         self.total = 0
@@ -23,6 +26,8 @@ class Metrics:
         if status >= 400:
             self.errors += 1
         key = f"{method} {path}"
+        if key not in self.by_path and len(self.by_path) >= self.MAX_PATH_KEYS:
+            key = f"{method} (其他路径)"
         s = self.by_path[key]
         s["count"] += 1
         if status >= 400:
