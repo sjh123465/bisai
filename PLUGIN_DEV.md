@@ -277,7 +277,7 @@ class KnowledgeResult:
 
 - 主题写在 `<html data-theme="dark|light">`，选择存 `localStorage.cm_theme`；`index.html` 头部内联脚本在首屏前应用，`app.js` 只负责同步按钮文案与图标。
 - 新增深色样式需同时覆盖 `theme.css` 的 `html[data-theme="dark"]` 变量与 Tailwind 工具类（`text-slate-*`、`bg-slate-*` 等）映射。
-- Service Worker：vendor 缓存优先；HTML / CSS / 业务 JS 网络优先、失败回退缓存。**修改静态资源后必须递增 `sw.js` 的 `CACHE` 版本**（当前 `cm-static-v7`），否则老用户会长期命中旧样式。
+- Service Worker：vendor 缓存优先；HTML / CSS / 业务 JS 网络优先、失败回退缓存。**修改静态资源后必须递增 `sw.js` 的 `CACHE` 版本**（当前 `cm-static-v8`），否则老用户会长期命中旧样式。
 
 ### 3. 知识 API 响应模型与 ETag
 
@@ -288,13 +288,15 @@ class KnowledgeResult:
 ### 4. 质量门禁与一键启动
 
 - 静态检查：`python -m ruff check app tests scripts`（E/F/B，配置见 `backend/ruff.toml`）与 `pycodestyle app tests`。
-- 测试：后端全量 `pytest`（覆盖率阈值 65%，实测约 68%），前端 `npm run test:unit`（Vitest 13 项）。
+- 测试：后端全量 `pytest`（覆盖率阈值 65%，实测约 68%），前端 `npm run test:unit`（Vitest 39 项）。
 - CI：ruff、pycodestyle、全量测试、四专业检索冒烟（Recall@5 ≥ 90%）、`npm audit`；`pip-audit` 当前为告警不阻断。
 - 一键启动：根目录 `start.bat` → `start.ps1`，复用或启动 8080、等待 `/health`、自动打开浏览器；日志与 PID 写入 `logs/`。
 
 ### 5. 前端 TypeScript 核心模块
 
 - `frontend/src/core/{env,sse,chatStore,knowledgeScope}.ts` 是源码，`npm run build:frontend` 编译到 `frontend/js/core/`。
+- 视图层同样在 TS 侧：`src/components/{html,cards}.ts`（转义 + 原子组件）、`src/features/{exam,classroom,analytics}View.ts`（纯函数模板）、`src/state/store.ts`（类型化 store）。**改模板请改 TS 源码再编译**，直接改 `js/` 下的编译产物会在下次构建被覆盖。
+- 新增可复用 UI 时先看 `src/components/cards.ts` 是否已有；跨模块共享状态用 `createStore`，不要再挂 `window.*`。
 - 编译产物必须一并提交；HTML 与 import 路径保持不变，浏览器运行时仍不需要 Node.js。
 - 修改这些模块时先改 TS 源再编译；CI 在 build 后执行 `git diff --exit-code -- frontend/js/core` 防止源码与产物漂移。
 

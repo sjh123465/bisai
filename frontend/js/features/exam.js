@@ -3,8 +3,17 @@
  * @module features/exam
  */
 import { API } from '../core/env.js';
-import { mdSafe, escapeHtml, jsStr } from '../core/render.js';
+import { mdSafe, escapeHtml } from '../core/render.js';
 import { showToast } from '../components/ui.js';
+import { emptyStateCard, errorBlock, hintBox, loadingBlock, mutedLine } from '../components/cards.js';
+import {
+  beginnerGridHtml,
+  gradeResultHtml,
+  objectiveResultHtml,
+  popularChipsHtml,
+  retryListHtml,
+  testCasesHtml,
+} from './examView.js';
 import { getKnowledgeScope } from '../core/knowledgeScope.js';
 import { getScopedHotConcepts } from './knowledgeExamples.js';
 import {
@@ -43,26 +52,20 @@ import {
     const token = ++_emptyStateToken;
     const majors = getKnowledgeScope().majors;
     if (!majors.length) {
-      grid.innerHTML = '<p class="text-xs text-slate-500">请先在右上角「知识库」勾选专业</p>';
+      grid.innerHTML = mutedLine('请先在右上角「知识库」勾选专业');
       popular.innerHTML = '';
       return;
     }
     if (majors.length === 1 && majors[0] === 'cs') {
-      grid.innerHTML = CS_BEGINNER.map((c, i) => `
-        <button onclick="startBeginner(${jsStr(c.key)},${jsStr(c.difficulty)})" class="beginner-item">
-          <div class="bi-title">0${i + 1} · ${escapeHtml(c.key)}</div>
-          <div class="bi-sub">${c.sub}</div>
-        </button>`).join('');
-      popular.innerHTML = CS_POPULAR.map(c =>
-        `<button onclick="quickExam(${jsStr(c.key)},${jsStr(c.type)})" class="btn btn-ghost btn-xs">${escapeHtml(c.key)} · ${c.tag}</button>`
-      ).join('');
+      grid.innerHTML = beginnerGridHtml(CS_BEGINNER);
+      popular.innerHTML = popularChipsHtml(CS_POPULAR);
       return;
     }
 
     const { items } = await getScopedHotConcepts(Number.POSITIVE_INFINITY);
     if (token !== _emptyStateToken) return;
     if (!items.length) {
-      grid.innerHTML = '<p class="text-xs text-slate-500">当前专业暂无可用知识点</p>';
+      grid.innerHTML = mutedLine('当前专业暂无可用知识点');
       popular.innerHTML = '';
       return;
     }
@@ -76,16 +79,19 @@ import {
       if (picks.length >= 3) break;
       if (!picks.includes(c)) picks.push(c);
     }
-    grid.innerHTML = picks.slice(0, 3).map((c, i) => `
-      <button onclick="startBeginner(${jsStr(c.id)},'easy')" class="beginner-item">
-        <div class="bi-title">0${i + 1} · ${escapeHtml(c.name)}</div>
-        <div class="bi-sub">入门 · ${escapeHtml(CATEGORY_LABELS[c.category] || '核心概念')}</div>
-      </button>`).join('');
-    popular.innerHTML = items.slice(0, 4).map(c => {
+    grid.innerHTML = beginnerGridHtml(
+      picks.slice(0, 3).map((c) => ({
+        key: c.name,
+        sub: `入门 · ${CATEGORY_LABELS[c.category] || '核心概念'}`,
+        difficulty: 'easy',
+        start: c.id,
+      })),
+    );
+    popular.innerHTML = popularChipsHtml(items.slice(0, 4).map((c) => {
       const type = c.major === 'cs' ? '编程题' : '任意题型';
       const tag = c.major === 'cs' ? '编程' : '练习';
-      return `<button onclick="quickExam(${jsStr(c.id)},${jsStr(type)})" class="btn btn-ghost btn-xs">${escapeHtml(c.name)} · ${tag}</button>`;
-    }).join('');
+      return { key: c.name, type, tag, start: c.id };
+    }));
   }
 
 
@@ -147,7 +153,7 @@ import {
     empty.classList.add('hidden');
     q.classList.add('hidden');
     result.classList.remove('hidden');
-    result.innerHTML = `<div class="text-center py-8 text-slate-400"><div class="graph-spinner mx-auto"></div><p class="mt-3 text-xs">AI 正在出题...</p></div>`;
+    result.innerHTML = loadingBlock('AI 正在出题...');
     try {
       const resp = await fetch(API + '/exam/generate', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -162,7 +168,7 @@ import {
       });
       const data = await resp.json();
       if (!resp.ok || data.error || !data.question) {
-        result.innerHTML = `<div class="msg-err">生成失败：${escapeHtml(data.error || data.detail || 'AI 未返回有效题目，请重试')}</div>`;
+        result.innerHTML = errorBlock('生成失败', data.error || data.detail || 'AI 未返回有效题目，请重试');
         return;
       }
       result.classList.add('hidden');
@@ -175,7 +181,7 @@ import {
       currentQuestion = data;
       renderQuestion(data);
     } catch (e) {
-      result.innerHTML = `<div class="msg-err">生成失败：${escapeHtml(e.message || String(e))}</div>`;
+      result.innerHTML = errorBlock('生成失败', e.message || String(e));
     }
   }
 
@@ -327,7 +333,7 @@ import {
       const data = await resp.json();
       if (!resp.ok || data.error || !data.questions || !data.questions.length) {
         result.classList.remove('hidden');
-        result.innerHTML = `<div class="msg-err">生成试卷失败：${escapeHtml(data.error || data.detail || '未返回题目')}</div>`;
+        result.innerHTML = errorBlock('生成试卷失败', data.error || data.detail || '未返回题目');
         return;
       }
       _paperQuestions = data.questions;
@@ -335,7 +341,7 @@ import {
       showPaperQuestion();
     } catch (e) {
       result.classList.remove('hidden');
-      result.innerHTML = `<div class="msg-err">生成试卷失败：${escapeHtml(e.message || String(e))}</div>`;
+      result.innerHTML = errorBlock('生成试卷失败', e.message || String(e));
     } finally { btn.disabled = false; btn.textContent = oldText; }
   }
 
@@ -380,26 +386,15 @@ import {
     try {
       const questions = getRetryQuestions(10);
       if (questions.length === 0) {
-        listEl.innerHTML = '<div class="empty-state"><p class="empty-title">暂无错题</p><p class="empty-sub">继续保持。</p></div>';
+        listEl.innerHTML = emptyStateCard('暂无错题', '继续保持。');
         return;
       }
       // 先挂上引用再修旧数据，避免用户抢在异步请求前点击导致无效
       window._retryQuestions = questions;
       await hydrateLegacyAssignmentRetry(questions);
-      listEl.innerHTML = `
-        <div class="text-xs text-slate-400 mb-2">共 ${questions.length} 道错题（按知识点去重），点击重做：</div>
-        ${questions.map((item, i) => `
-          <div class="row-item cursor-pointer" style="align-items:flex-start;flex-direction:column;gap:4px" onclick='pickRetry(${i})'>
-            <div class="flex justify-between items-center w-full">
-              <span class="text-sm font-medium text-slate-200">${escapeHtml(item.concept_id || '')}</span>
-              <span class="text-[10px] text-slate-500">${escapeHtml((item.wrong_time||'').slice(0,16))}</span>
-            </div>
-            <div class="text-xs text-slate-400 line-clamp-2">${escapeHtml((item.question && item.question.question) || '（无题干）')}</div>
-          </div>
-        `).join('')}
-      `;
+      listEl.innerHTML = retryListHtml(questions);
     } catch (e) {
-      listEl.innerHTML = '<p class="text-rose-400 text-sm">加载失败: ' + escapeHtml(String(e)) + '</p>';
+      listEl.innerHTML = mutedLine('加载失败: ' + String(e), 'text-rose-400 text-sm');
     }
   }
 
@@ -456,8 +451,7 @@ import {
       if (q.test_cases) {
         const tc = document.createElement('div');
         tc.className = 'footnote mt-2';
-        tc.innerHTML = `测试用例（${q.test_cases.length} 组）<br>` +
-          q.test_cases.slice(0, 3).map(c => `输入 \`${escapeHtml(String(c.input || '').replace(/\n/g,' '))}\` → 期望 \`${escapeHtml(String(c.expected || ''))}\``).join('<br>');
+        tc.innerHTML = testCasesHtml(q.test_cases);
         opts.appendChild(tc);
       }
     }
@@ -549,7 +543,7 @@ import {
     if (retryItem && _needsAssignmentSnapshot(retryItem) && !retryItem.assignment_id) {
       const r = document.getElementById('exam-result');
       r.classList.remove('hidden');
-      r.innerHTML = '<div class="hint-box">这条作业错题来自旧版本地数据，缺少对应作业。请先登录，在「我的作业」中查看一次该作业结果，再回来重做。</div>';
+      r.innerHTML = hintBox('这条作业错题来自旧版本地数据，缺少对应作业。请先登录，在「我的作业」中查看一次该作业结果，再回来重做。');
       return;
     }
     _currentAnswered = true;
@@ -611,7 +605,7 @@ import {
     if (retryItem && _needsAssignmentSnapshot(retryItem) && !retryItem.assignment_id) {
       const r = document.getElementById('exam-result');
       r.classList.remove('hidden');
-      r.innerHTML = '<div class="hint-box">这条作业错题来自旧版本地数据，缺少对应作业。请先登录，在「我的作业」中查看一次该作业结果，再回来重做。</div>';
+      r.innerHTML = hintBox('这条作业错题来自旧版本地数据，缺少对应作业。请先登录，在「我的作业」中查看一次该作业结果，再回来重做。');
       btn.disabled = false; btn.textContent = oldText;
       return;
     }
@@ -746,22 +740,12 @@ import {
     const isCorrect = verdict === '通过';
     // 保存完整上下文：题干、选项、我的作答、判定结果与标准答案
     _lastAskPrompt = buildObjectiveAskPrompt(q, userAnswer, isCorrect);
-    r.innerHTML = `
-      <div class="result-card ${isCorrect ? 'is-correct' : 'is-wrong'}">
-        <div class="result-head">
-          <span class="result-verdict ${isCorrect ? 'is-correct' : 'is-wrong'}">${isCorrect ? '回答正确' : '回答错误'}</span>
-          <span class="tag ${isCorrect ? 'tag-success' : 'tag-danger'}">${isCorrect ? '通过' : '不通过'}</span>
-        </div>
-        <div class="result-body prose-cm-result"></div>
-        <div class="result-actions">
-          <button onclick="generateQuestion()" class="btn btn-primary btn-sm">再来一道</button>
-          <button onclick="askAiDetailed()" class="btn btn-ghost btn-sm">问 AI 详解</button>
-          ${!isCorrect && q.concept_id ? `<button onclick="focusGraphNode(${jsStr(q.concept_id)})" class="btn btn-ghost btn-sm">查看知识缺口</button>` : ''}
-        </div>
-      </div>`;
-    // 解析由 LLM 生成的解析，必须经 DOMPurify 后再插入 DOM
-    const resultBody = r.querySelector('.prose-cm-result');
-    if (resultBody) resultBody.innerHTML = mdSafe(explanation || '');
+    // 解析由 LLM 生成，必须先经 DOMPurify 再插入 DOM
+    r.innerHTML = objectiveResultHtml({
+      isCorrect,
+      conceptId: q.concept_id,
+      explanationHtml: mdSafe(explanation || ''),
+    });
   }
 
   function renderGradeResult(data, code, question = currentQuestion) {
@@ -769,29 +753,12 @@ import {
     r.classList.remove('hidden');
     // 编程题同样保留完整上下文，避免只把代码前 120 字符发给 AI
     _lastAskPrompt = buildCodeAskPrompt(question, code, data);
-    const review = data.review || {};
-    const sb = data.sandbox_track || {};
-    const score = review.correctness_score || 0;
-    const isPass = score >= 60;
-    r.innerHTML = `
-      <div class="result-card ${isPass ? 'is-correct' : 'is-wrong'} space-y-3">
-        <div class="result-head flex-wrap">
-          <span class="result-verdict ${isPass ? 'is-correct' : 'is-wrong'}">${escapeHtml(review.correctness || '判定中')}</span>
-          <span class="tag tag-accent">正确性 ${score}/100</span>
-          <span class="tag">规范 ${escapeHtml(String(review.style_score ?? '-'))}/100</span>
-        </div>
-        ${sb.total ? `<div class="result-body">沙箱 · 通过 <b class="text-emerald-300">${Number(sb.passed) || 0}</b> / ${Number(sb.total) || 0} <span class="text-slate-500">· 用时 ${escapeHtml(String(sb.runtime_ms ?? '-'))}ms</span></div>` : ''}
-        ${data.ast_text ? `<div class="result-body border-l-2 border-slate-600 pl-2">${mdSafe(data.ast_text)}</div>` : ''}
-        ${review.complexity_analysis ? `<div class="result-body"><span class="eyebrow">复杂度</span><div class="mt-1">${escapeHtml(review.complexity_analysis)}</div></div>` : ''}
-        ${(review.bugs||[]).length ? `<div class="result-body"><span class="eyebrow">问题</span><ul class="list-disc ml-5 mt-1 space-y-1">${review.bugs.map(b=>`<li>${escapeHtml(String(b))}</li>`).join('')}</ul></div>` : ''}
-        ${(review.suggestions||[]).length ? `<div class="result-body"><span class="eyebrow">建议</span><ul class="list-disc ml-5 mt-1 space-y-1">${review.suggestions.map(s=>`<li>${escapeHtml(String(s))}</li>`).join('')}</ul></div>` : ''}
-        ${review.encouragement ? `<div class="result-body italic border-t border-slate-700/30 pt-2 text-amber-300">${escapeHtml(review.encouragement)}</div>` : ''}
-        <div class="result-actions">
-          <button onclick="generateQuestion()" class="btn btn-primary btn-sm">再来一道</button>
-          <button onclick="askAiDetailed()" class="btn btn-ghost btn-sm">问 AI 改进</button>
-          ${!isPass && question.concept_id ? `<button onclick="focusGraphNode(${jsStr(question.concept_id)})" class="btn btn-ghost btn-sm">查看知识缺口</button>` : ''}
-        </div>
-      </div>`;
+    r.innerHTML = gradeResultHtml({
+      review: data.review || {},
+      sandbox: data.sandbox_track || {},
+      astHtml: data.ast_text ? mdSafe(data.ast_text) : '',
+      conceptId: question && question.concept_id,
+    });
   }
 
   /**

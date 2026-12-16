@@ -7,8 +7,8 @@
   "scripts": {
     "lint": "eslint frontend/js",
     "lint:fix": "eslint frontend/js --fix",
-    "format": "prettier --write \"frontend/src/**/*.ts\" \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\" \"*.json\"",
-    "format:check": "prettier --check \"frontend/src/**/*.ts\" \"frontend/js/components/**/*.js\" \"frontend/js/core/idb.js\"",
+    "format": "prettier --write \"frontend/src/**/*.ts\" \"frontend/js/components/ui.js\" \"frontend/js/core/idb.js\" \"*.json\"",
+    "format:check": "prettier --check \"frontend/src/**/*.ts\" \"frontend/js/components/ui.js\" \"frontend/js/core/idb.js\"",
     "build:frontend": "tsc -p frontend/tsconfig.build.json",
     "build:css": "tailwindcss -c tailwind.config.cjs -i frontend/css/tailwind.source.css -o frontend/css/tailwind.build.css --minify",
     "build:prod": "npm run build:css && vite build",

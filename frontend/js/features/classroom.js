@@ -6,7 +6,14 @@
  * 学生：查看待完成作业、作答、提交一次、查看结果并合并到本地学情。
  * 所有个人日常练习数据仍在 localStore，班级接口只处理作业。
  */
-import { escapeHtml, jsStr, mdSafe } from '../core/render.js';
+import { escapeHtml, mdSafe } from '../core/render.js';
+import {
+  assignmentResultHtml,
+  questionCardHtml,
+  studentAssignmentRowsHtml,
+  teacherAssignmentRowsHtml,
+  teacherSubmissionsHtml,
+} from './classroomView.js';
 import { mergeAssignmentResults } from '../core/localStore.js';
 import { getKnowledgeScope } from '../core/knowledgeScope.js';
 
@@ -335,16 +342,7 @@ async function loadTeacherAssignments() {
       box.innerHTML = '<p class="text-xs text-slate-500">还没有布置作业 · 点右上角「布置统一作业」</p>';
       return;
     }
-    box.innerHTML = items.map(a => `
-      <div class="row-item">
-        <span class="text-slate-200 font-medium flex-1 min-w-[140px]">${escapeHtml(a.title)}</span>
-        <span class="text-slate-500">${a.question_count} 题</span>
-        <span class="text-slate-400">提交 ${a.submitted_count}/${a.total_students ?? '—'}</span>
-        <span class="text-slate-400">均分 ${a.avg_score == null ? '—' : a.avg_score}</span>
-        <span class="${a.status === 'closed' ? 'text-rose-300' : 'text-emerald-300'}">${a.status === 'closed' ? '已关闭' : '进行中'}</span>
-        <button onclick="viewTeacherAssignment(${jsStr(a.id)})" class="btn btn-ghost btn-xs">查看提交</button>
-      </div>
-    `).join('');
+    box.innerHTML = teacherAssignmentRowsHtml(items);
   } catch (e) {
     box.innerHTML = '<p class="text-xs text-rose-400">作业列表加载失败</p>';
   }
@@ -373,18 +371,7 @@ async function viewTeacherAssignment(assignmentId) {
           <svg class="cm-icon cm-icon-lg" aria-hidden="true"><use href="#i-x"></use></svg>
         </button>
       </div>
-      ${subs.length ? `
-        <div class="space-y-2">
-          ${subs.map(s => `
-            <div class="row-item">
-              <span class="text-slate-200 font-medium flex-1">${escapeHtml(s.student_id)}</span>
-              <span class="text-accent">得分 ${s.teacher_override ?? s.score}</span>
-              <span class="text-slate-400">${s.correct_count}/${s.total} 正确</span>
-              ${s.late ? '<span class="tag tag-warning">迟交</span>' : ''}
-              <span class="text-[10px] text-slate-500">${escapeHtml((s.submitted_at || '').slice(0, 16).replace('T', ' '))}</span>
-            </div>
-          `).join('')}
-        </div>` : '<div class="empty-state" style="padding:24px 0"><p class="empty-sub">还没有学生提交。</p></div>'}
+      ${teacherSubmissionsHtml(subs)}
     `;
   } catch (e) {
     content.innerHTML = '<p class="text-sm text-rose-400">加载失败：' + escapeHtml(e.message || String(e)) + '</p>';
@@ -455,19 +442,7 @@ async function loadStudentAssignments() {
       box.innerHTML = '<p class="text-xs text-slate-500">暂无班级作业 · 加入班级后这里会出现老师布置的任务</p>';
       return;
     }
-    box.innerHTML = items.map(a => {
-      const sub = a.my_submission;
-      return `
-        <div class="row-item">
-          <span class="text-slate-200 font-medium flex-1 min-w-[140px]">${escapeHtml(a.title)}</span>
-          <span class="text-slate-500">${escapeHtml((a.class_names || []).join('、'))}</span>
-          <span class="text-slate-500">${a.question_count} 题</span>
-          ${a.due_at ? `<span class="text-slate-500">截止 ${escapeHtml(a.due_at.slice(0, 16).replace('T', ' '))}</span>` : ''}
-          ${sub
-            ? `<span class="tag tag-success">已提交 · ${sub.score} 分</span><button onclick="openAssignment(${jsStr(a.id)})" class="btn btn-ghost btn-xs">查看结果</button>`
-            : `<span class="tag tag-warning">待完成</span><button onclick="openAssignment(${jsStr(a.id)})" class="btn btn-primary btn-xs">开始作答</button>`}
-        </div>`;
-    }).join('');
+    box.innerHTML = studentAssignmentRowsHtml(items);
   } catch (e) {
     box.innerHTML = '<p class="text-xs text-rose-400">作业加载失败</p>';
   }
@@ -476,45 +451,8 @@ async function loadStudentAssignments() {
 /* ==================== 学生：作答 ==================== */
 
 function _questionCard(q, index) {
-  const typeLabel = { choice: '选择题', judge: '判断题', code: '编程题', blank: '填空题', short: '简答题' }[q.type] || q.type;
-  let inputHtml = '';
-  if (q.type === 'choice') {
-    inputHtml = `<div class="option-list mt-3">${(q.options || []).map((opt, i) => {
-      const raw = String(opt);
-      const display = /^\s*[A-Ha-h]\s*[.、:：)]/.test(raw)
-        ? raw
-        : String.fromCharCode(65 + i) + '. ' + raw;
-      return `
-      <label class="option-btn flex items-start gap-2 cursor-pointer">
-        <input type="radio" name="ans_${escapeHtml(q.id)}" value="${escapeHtml(display)}" class="mt-0.5">
-        <span>${escapeHtml(display)}</span>
-      </label>`;
-    }).join('')}</div>`;
-  } else if (q.type === 'judge') {
-    inputHtml = `<div class="flex gap-3 mt-3">
-      <label class="option-btn flex items-center gap-2 cursor-pointer"><input type="radio" name="ans_${escapeHtml(q.id)}" value="正确">正确</label>
-      <label class="option-btn flex items-center gap-2 cursor-pointer"><input type="radio" name="ans_${escapeHtml(q.id)}" value="错误">错误</label>
-    </div>`;
-  } else if (q.type === 'code') {
-    const cases = (q.test_cases || []).slice(0, 5).map(c =>
-      `<div class="font-mono text-[11px] text-slate-400">输入 ${escapeHtml(String(c.input || ''))} → 期望 ${escapeHtml(String(c.expected || ''))}</div>`
-    ).join('');
-    inputHtml = `
-      ${cases ? `<div class="mt-3 p-2 rounded bg-slate-950/70 border border-slate-700/40">${cases}</div>` : ''}
-      <textarea id="code_${escapeHtml(q.id)}" rows="6" placeholder="# 写你的 Python 代码"
-        class="code-editor w-full mt-3 p-3"></textarea>`;
-  } else {
-    inputHtml = `<textarea id="ans_${escapeHtml(q.id)}" rows="4" class="w-full mt-3 p-3 text-sm" placeholder="写下你的答案..."></textarea>`;
-  }
-  return `
-    <div class="question-card">
-      <div class="question-meta">
-        <span class="tag tag-accent">第 ${index + 1} 题 · ${typeLabel}</span>
-        ${q.concept ? `<span class="tag">${escapeHtml(q.concept)}</span>` : ''}
-      </div>
-      <div class="question-text prose-cm">${mdSafe(q.question || '')}</div>
-      ${inputHtml}
-    </div>`;
+  // 题型分支、选项补标号等模板细节都在 classroomView.ts，这里只传消毒后的题干
+  return questionCardHtml(q, index, mdSafe(q.question || ''));
 }
 
 async function openAssignment(assignmentId) {
@@ -583,40 +521,23 @@ function renderAssignmentResult(assignment, submission) {
   const byId = Object.fromEntries(questions.map(q => [q.id, q]));
   _mergeSubmissionToLocal(assignment.id, questions, submission);
   const results = (submission.results || []).filter(r => !r.teacher_note);
-  content.innerHTML = `
-    <div class="modal-head">
-      <div>
-        <h2 class="modal-title">${escapeHtml(assignment.title)} · 已提交</h2>
-        <p class="modal-sub">${escapeHtml((assignment.class_names || []).join('、'))}${submission.late ? ' · 迟交' : ''}</p>
-      </div>
-      <button onclick="closeTakeAssignment()" class="modal-close" aria-label="关闭">
-        <svg class="cm-icon cm-icon-lg" aria-hidden="true"><use href="#i-x"></use></svg>
-      </button>
-    </div>
-    <div class="score-strip mb-4">
-      <div>
-        <div class="score-number">${submission.score ?? 0}</div>
-        <div class="score-label">分</div>
-      </div>
-      <div class="text-sm text-slate-300">答对 ${submission.correct_count ?? 0} / ${submission.total ?? results.length}</div>
-      <div class="footnote ml-auto">服务端按冻结的判题方案判分</div>
-    </div>
-    <div class="space-y-2">
-      ${results.map((r, i) => {
-        const q = byId[r.question_id] || {};
-        return `<div class="row-item" style="align-items:flex-start">
-          <div class="flex flex-wrap items-center gap-2 text-sm w-full">
-            <span class="${r.correct ? 'text-emerald-300' : 'text-rose-300'} font-medium">第 ${i + 1} 题 · ${r.correct ? '正确' : '错误'}</span>
-            <span class="text-slate-400 flex-1 min-w-[120px]">${escapeHtml(q.concept || r.concept || '')}</span>
-            <span class="text-accent">${r.score ?? 0} 分</span>
-          </div>
-          ${r.feedback ? `<div class="text-xs text-slate-400 mt-1 w-full">${escapeHtml(String(r.feedback))}</div>` : ''}
-        </div>`;
-      }).join('')}
-    </div>
-    <div class="modal-actions">
-      <button onclick="closeTakeAssignment()" class="btn btn-primary btn-sm">关闭</button>
-    </div>`;
+  content.innerHTML = assignmentResultHtml({
+    title: assignment.title,
+    classNames: assignment.class_names || [],
+    late: submission.late,
+    score: submission.score,
+    correctCount: submission.correct_count,
+    total: submission.total ?? results.length,
+    rows: results.map(r => {
+      const q = byId[r.question_id] || {};
+      return {
+        correct: !!r.correct,
+        concept: q.concept || r.concept || '',
+        score: r.score,
+        feedback: r.feedback ? String(r.feedback) : '',
+      };
+    }),
+  });
 }
 
 async function submitAssignmentFromUI() {

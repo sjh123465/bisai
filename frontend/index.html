@@ -213,6 +213,10 @@
             <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-image"></use></svg>截图提问
           </button>
           <input type="file" id="img-upload" accept="image/*" class="hidden" onchange="uploadImage(event)">
+          <button onclick="document.getElementById('video-upload').click()" class="tool-link" title="上传教学视频，只在本机抽帧转写">
+            <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-play"></use></svg>视频讲解
+          </button>
+          <input type="file" id="video-upload" accept="video/mp4,video/quicktime,video/webm,video/x-matroska" class="hidden" onchange="uploadVideo(event)">
           <span class="composer-divider"></span>
           <button onclick="sendQuick('请讲解当前知识范围里的一个核心概念。')" class="quick-chip">讲解一个概念</button>
           <button onclick="sendQuick('帮我对比两个容易混淆的概念。')" class="quick-chip">易混概念</button>

@@ -2,6 +2,7 @@
  * @file Markdown 渲染 / XSS 消毒 / 代码高亮 / 消息气泡
  * @module core/render
  */
+import { escapeHtml, jsStr } from '../components/html.js';
 
   // ---------- 消息渲染增强（工具徽章 + 图谱节点卡片） ----------
   // 代码语言名映射（短名 → 展示名）
@@ -12,18 +13,8 @@
     html:'HTML', css:'CSS', json:'JSON', yaml:'YAML', md:'Markdown',
   };
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
-
-  // 把任意文本安全地嵌进 onclick="fn('...')"：先做 JS 字面量转义，再做 HTML 属性转义
-  function jsStr(s) {
-    const lit = "'" + String(s)
-      .replace(/\\/g, '\\\\')
-      .replace(/'/g, "\\'")
-      .replace(/[\r\n]+/g, ' ') + "'";
-    return lit.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
+  // escapeHtml / jsStr 的实现统一在 TypeScript 侧（src/components/html.ts），
+  // 这里只做再导出，保证全站只有一份转义逻辑。
 
   // 轻量兜底消毒器 —— DOMPurify 未加载成功（CDN 不可达）时使用，保证功能不中断
   function fallbackSanitize(html, allowDataAttrs) {

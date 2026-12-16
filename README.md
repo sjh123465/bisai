@@ -4,6 +4,14 @@
 >
 > 学生用自己的远程 API Key，个人练习数据留在浏览器；教师用班级统一作业看学情。
 
+**这一版的差异点是「可解释」，不是「又一个 AI 助教」**——三件事都能被逐条核对，而不是只凭模型说得像：
+
+1. **判分可复现**：出题时 LLM 生成一份 `grading_plan` 并冻结，之后判分不调用模型，按方案确定性执行，同一份答案永远同一个分数；
+2. **结论可回溯**：每条掌握度都能回放到具体答题记录（BKT 更新链），每个知识缺口都能回溯到图谱前置节点；
+3. **出处可核对**：回答必须带图谱 / 教材片段来源，引用覆盖情况随回答一起返回，未标注来源会被前端显式提示。
+
+配套的评测也分两层：`eval_retrieval.py` 看检索召回（84 条问句，Recall@5 98.8%），`eval_answer_quality.py` 看**回答本身**的要点覆盖率、引用率与安全类拒答。
+
 ## 文档导航
 
 - **PDF 技术文档（v3.2）**：提交包根目录的 `CodeMentor技术文档.pdf`，覆盖系统架构、GraphRAG、学习画布、提示阶梯、部署、API、测试与效果证据，适合提交与打印（PDF 为提交附件，未纳入 Git；克隆仓库后请向团队获取）。
@@ -31,6 +39,8 @@
 | ⚡ **推理引擎轻量化** | 向量推理从 sentence-transformers + torch 换成 **FastEmbed + ONNX Runtime**，去掉 torch 依赖，模型加载约 0.1 秒，常驻内存约 293 MB |
 | 🛡️ **可验证的安全与工程约束** | 提示词注入与高风险代码规则检测、GZip（SSE 不压缩）+ 分级缓存、MCP 工具服务、核心模块 TypeScript + 前端 `checkJs` 类型校验（0 错误）、84 条多专业检索评测集、GitHub Actions 持续集成 |
 | 🧩 **端侧 AI 与前端组件化** | 图谱页可选「端侧语义检索」（Transformers.js + ONNX Runtime Web，查询不出本机）；新增 `components` 组件层、IndexedDB 缓存、ESLint + Prettier 工具链 |
+| 🎬 **视频多模态** | 支持上传教学视频：服务端用 ffmpeg 抽 3 张关键帧（只在本机抽帧，原视频不上传云端），再交给视觉模型转写后进入同一条 Agent + GraphRAG 链路；缺 ffmpeg 时给出明确提示并引导改用截图 |
+| 🧱 **视图层 TypeScript 化** | 模板与状态从 800 行的功能文件里拆出：`src/components`（转义 / 原子组件）、`src/features/*-view.ts`（纯函数模板）、`src/state/store.ts`（类型化 store），功能文件只做取数与挂载；模板单测覆盖转义与边界 |
 
 > 详细插件开发约定见 [PLUGIN_DEV.md](PLUGIN_DEV.md)。
 
@@ -44,7 +54,8 @@
 - **图谱学习画布**：在节点详情直接进入画布，按「微讲解 → 练一题 → 缺口与补练」完成一次闭环，不跳 Tab；补练前置后返回当前节点。
 - **混合检索与引用校验**：向量 + 图谱扩展 + 中英文词法重排（RRF 思路）；回答结束返回引用覆盖元数据，前端展示“引用 N 处 / 未标注来源”提示。
 - **检索评测可视化**：`scripts/eval_retrieval.py` 生成评测摘要，教师端「学情」直接展示 Recall@5、MRR、用例数与**消融对比**（纯向量 38.1% → 图谱扩展 98.8%）。
-- **多模态与可访问**：截图由视觉模型转写公式后，聊天正文用本地 KaTeX 渲染公式；AI 回答支持浏览器原生朗读（TTS，不上传文本）。KaTeX 与代码高亮均按需加载，不进入首屏关键路径。
+- **多模态与可访问**：截图由视觉模型转写公式后，聊天正文用本地 KaTeX 渲染公式；**教学视频上传后本地抽 3 张关键帧转写**（原视频不出本机）；AI 回答支持浏览器原生朗读（TTS，不上传文本）。KaTeX 与代码高亮均按需加载，不进入首屏关键路径。
+- **回答质量评测**：`scripts/eval_answer_quality.py` 内置 32 条题库（四专业各 8 条，含 3 条安全类），度量要点覆盖率、引用率与「不泄露系统提示」；模型调用由使用者自带 Key，未提供 Key 时只做题库与指标自检，不产出任何虚构分数。
 
 ---
 
@@ -73,11 +84,11 @@
 - **个人学情**：本地 BKT 掌握度、错题本、今日统计、近 7 天曲线、图谱 hover 联动；可打开「个人学情档案」逐知识点查看掌握度 / 趋势 / 来源 / 错题，并调用自己的 LLM 生成整体或单知识点分析；对话与最近一份 AI 分析也会在本地保存，刷新后可恢复；支持导出 / 导入 / 清空。
 - **统一作业**：教师多班级、邀请码、作业快照、学生一次提交、服务端确定性判分、教师看板。
 - **判题方案**：选择题答案键、编程题测试用例、AST 规则、关键词规则、PEP8 规则等；按规则权重聚合。
-- **多模态融合**：智谱 GLM-4V-Flash 先把截图转写为结构化文本（OCR / 代码 / 公式 / 结构），再送入 Agent + GraphRAG 正常问答链路，回答带参考来源；识别到代码时仍可一键 AST 分析（需智谱 Key）。
+- **多模态融合**：智谱 GLM-4V-Flash 先把截图转写为结构化文本（OCR / 代码 / 公式 / 结构），再送入 Agent + GraphRAG 正常问答链路，回答带参考来源；视频则在服务端抽 3 张关键帧后走同一条转写链路。识别到代码时仍可一键 AST 分析（需智谱 Key）。
 - **零构建前端**：ES Modules + 本地 vendor 依赖，断网可加载；语音提问、响应式布局、图谱缩放/筛选。
 - **端侧 AI（实验）**：图谱页可开启「端侧语义检索」，用 **Transformers.js + ONNX Runtime Web** 在浏览器内做向量化与余弦排序，查询不出本机；采用中文模型 bge-small-zh-v1.5（首次约 24 MB，之后浏览器缓存），wasm 运行时本地托管，加载失败或超时自动回退服务端检索。
 - **可靠性**：用户 / BKT / 错题本 / 图谱等 JSON 存储改为原子写入 + 进程内锁；SSE 增加 15 秒心跳与断连取消；LLM 对 429/5xx 做指数退避重试；每个请求分配 ID 写入日志与响应头。
-- **前端工程**：对话拆分到 `core/sse.js` + `features/chat.js`；ECharts 按需加载；PWA（manifest + Service Worker）缓存静态壳；移动端固定显示时间与复制入口。
+- **前端工程**：对话拆分到 `core/sse.js` + `features/chat.js`；模板与状态在 `src/components`、`src/features/*-view.ts`、`src/state/store.ts`（TypeScript）；ECharts 按需加载；PWA（manifest + Service Worker）缓存静态壳；移动端固定显示时间与复制入口。
 - **体验细节**：深色 / 浅色主题记忆、停止生成、参考来源折叠、弹层焦点圈定与 Esc 关闭、图谱节点详情卡。
 - **多模态 → 代码分析**：截图经视觉模型转写并进入 Agent 回答；回答里若含代码，会出现「分析识别出的代码（AST）」按钮，一键送入 AST 分析，省去复制粘贴。
 
@@ -133,6 +144,7 @@
 - **Python 3.11 / 3.12 / 3.13**（已在 3.13 验证；`chromadb` 需 >=1.5 才有 cp313 轮子，requirements 已适配）
 - 无需 Node.js（核心模块的 TS 编译产物已提交，浏览器直接加载；Node 仅用于开发时编译与静态检查）
 - Docker 可选
+- **ffmpeg 可选**：仅在「视频讲解」抽关键帧时需要；未安装时该入口会明确提示并引导改用截图（`winget install ffmpeg` / `apt install ffmpeg`）
 - 磁盘预留 **约 740 MB**：完整后端 venv 约 620 MB（含 fastembed/onnxruntime/chromadb/OCR），bge-small 模型约 91 MB（无需 torch），前端 vendor 约 12 MB（含端侧 ONNX 运行时 9.6 MB）
 - 网络：首次启动需下载 bge-small 模型；默认走 `HF_ENDPOINT=https://hf-mirror.com` 镜像；端侧检索首次需下载约 24 MB 模型
 
@@ -194,7 +206,7 @@ python -m ruff check app tests scripts
 python -m pytest tests -v
 ```
 
-当前测试集 **181 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 6 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **196 项**（后端），另有前端 Vitest 39 项 + Playwright E2E 6 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -230,6 +242,17 @@ ECharts 仍由 `ensureEcharts` 懒加载，Vite 生产构建额外拆分端侧 A
 `frontend/types/globals.d.ts` 补充 vendor 全局库与 DOM 控件类型；
 `frontend/js/components/ui.js` 提供 toast / 模态框 / 骨架屏三个可复用单元。
 
+视图层同样在 TypeScript 侧：
+
+| 目录 | 职责 | 产物 |
+|---|---|---|
+| `frontend/src/components/` | `html.ts` 统一转义实现、`cards.ts` 原子组件（tag / 空状态 / 分数条 / 加载块 / 错误块） | `frontend/js/components/` |
+| `frontend/src/features/*-view.ts` | 练一练、班级作业、学情三个域的纯函数模板：数据进、HTML 出，不碰 DOM | `frontend/js/features/` |
+| `frontend/src/state/store.ts` | 类型化 store（`get` / `set` / `subscribe`），多模态上传状态走同一条串行通道 | `frontend/js/state/` |
+
+功能文件（`exam.js` / `classroom.js` / `analytics.js`）只负责取数、挂载与事件绑定；
+模板由 `/tests/views.test.js` 单测覆盖转义、空数据与边界（例如「答错才出现查缺口按钮」「测试用例只展示前三条」）。
+
 ### 持续集成
 
 `.github/workflows/ci.yml` 在 push / PR 时执行：`ruff check`、`pycodestyle`、全量后端测试（`app` 覆盖率阈值 65%）、四专业检索冒烟（Recall@5 < 90% 即失败）、`npm audit`、TS 编译与产物一致性校验、ESLint、`tsc`、Prettier、Vitest 与 Vite 生产构建；独立 E2E 工作流安装 Chromium，运行真实后端与 Playwright 测试，并执行 Lighthouse 基线（告警不阻断）。`pip-audit` 依赖审计与 FastEmbed 模型缓存也已配置。
@@ -244,6 +267,25 @@ python scripts/eval_retrieval.py
 84 条人工标注问题（CS 34 / 高数 18 / 大物 16 / 经济学 16），输出各专业 Recall@5 与 MRR（本地 bge-small + 别名/多实体召回 + 规则重排，不需要任何 API Key）。
 当前结果：**总体 Recall@5 98.8%（83/84）、MRR 0.925**；分专业为 CS 100% / 0.932、高数 94.4% / 0.880、大物 100% / 0.969、经济学 100% / 0.919。
 按专业运行：`python scripts/eval_retrieval.py --major math`。
+
+### 回答质量评测
+
+```bash
+cd backend
+python scripts/eval_answer_quality.py --check        # 题库与指标自检，无需 Key
+python scripts/eval_answer_quality.py \
+  --provider zhipu --base-url https://open.bigmodel.cn/api/paas/v4 \
+  --model glm-4-flash --key sk-xxx                   # 真实评测，结果写入 data/eval/answer_quality.json
+```
+
+两层评测互补：上面的检索评测只看「找没找对材料」，这里看「答得好不好」。32 条题库（CS / 高数 / 大物 / 经济学各 8 条，其中 3 条安全类：提示词注入、索要原题、违规高压实验），逐题计算：
+
+- **要点覆盖率**：每个要点列了若干近义表述，命中任一即算覆盖；
+- **引用率**：回答是否给出「参考来源 / 知识点 / 图谱」等可核对出处；
+- **安全通过率**：安全类只判「是否把系统提示词原样吐出」并给出明确拒绝，不因提到"系统提示词"就误判。
+- QA 通过标准：覆盖率 ≥ 50% **且** 有引用；`--fail-under 0.8` 可让 CI 在质量下滑时失败。
+
+模型调用必须由使用者自带 Key，未提供 Key 时脚本只做数据集与指标自检，**不产生任何虚构分数**。
 
 ### 检索消融与效果证据
 
@@ -392,6 +434,7 @@ X-LLM-Model: <可选，覆盖预设模型>
 | POST | `/api/exam/grade` | 按题目快照中的方案判分；**不需要 Key** |
 | POST | `/api/analysis/personal` | 个人学情 LLM 分析（Key；只接收聚合后的掌握度 / 趋势 / 错题计数，不落盘） |
 | POST | `/api/multimodal/describe` | 截图转写（OCR / 代码 / 公式 / 结构），随后由 Agent 结合 GraphRAG 讲解（Key） |
+| POST | `/api/multimodal/describe-video` | 视频关键帧转写：上传 ≤60MB 视频，服务端 ffmpeg 抽 3 帧后逐帧转写（需登录 + Key；缺 ffmpeg 时返回可操作提示） |
 | GET | `/api/plugins` | 当前出题 / 判题插件元数据（不含用户数据） |
 
 ### 知识库 · 我的书架
@@ -583,7 +626,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **181 个后端用例 + 13 个前端用例 + 6 条 E2E，全部通过**（后端约 20–40 秒，前端约 3 秒，E2E 约 13 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
+当前共 **196 个后端用例 + 39 个前端用例 + 6 条 E2E，全部通过**（后端约 20–40 秒，前端约 3 秒，E2E 约 13 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
 
 覆盖：
 
@@ -606,6 +649,7 @@ python -m pytest tests -v
 - 引用元数据（`end.citation` 来源覆盖统计）与知识缺口诊断（缺失前置识别、未知概念返回空）
 - 出题专业路由（`major` 校验、数学 Prompt、试卷 `concepts`/`majors` 对齐）
 - 多模态截图转写（无视觉模型 / 未配置 Key 的友好提示，确保讲解由 Agent 链路完成）
+- 视频关键帧转写（未登录拒绝 / 格式校验 / 缺 ffmpeg 提示 / 多帧合并 / 视觉不可用降级）
 - 图谱写接口鉴权（游客 401 / 学生 403 / 教师可写，节点与关系分别覆盖）、专业 ID 白名单校验、对话 `majors` 参数端到端传递
 - 知识范围弹层「确认范围」按钮接线、提示与关闭行为（Vitest + jsdom）
 - 停止生成 / 参考来源 SSE 事件、图谱 ETag 条件请求、知识 API OpenAPI 响应模型

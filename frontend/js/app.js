@@ -8,6 +8,7 @@ import { llmHeaders, hasLLMSettings } from './core/llmSettings.js';
 import { getWeakPoints } from './core/localStore.js';
 import { getScopedHotConcepts } from './features/knowledgeExamples.js';
 import { loadChatMessages, appendChatMessage, clearChatMessages } from './core/chatStore.js';
+import { uploadStore } from './state/store.js';
 import {
   sendMessage,
   sendPrompt,
@@ -635,10 +636,11 @@ Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, dismiss
       window.requireLLMConfigured?.();
       return;
     }
-    if (isChatStreaming()) {
+    if (isChatStreaming() || uploadStore.get().busy) {
       showToast('请等待当前回答生成完成后再上传图片', 'info');
       return;
     }
+    uploadStore.set({ busy: true, kind: 'image', status: '正在识别图片…' });
     const reader = new FileReader();
     reader.onload = async (e) => {
       const dataUrl = e.target.result;   // 完整 data URL，保留真实 MIME（png/jpeg 等）
@@ -682,9 +684,85 @@ Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, dismiss
       } catch (err) {
         ph.remove();
         addMessage('assistant', `图片识别失败：${err.message}`, false);
+      } finally {
+        uploadStore.set({ busy: false, kind: '', status: '' });
       }
     };
+    reader.onerror = () => uploadStore.set({ busy: false, kind: '', status: '' });
     reader.readAsDataURL(file);
+  }
+
+  /**
+   * 视频讲解：上传本地教学视频，服务端抽关键帧后交给视觉模型转写，
+   * 转写结果再进入同一条 Agent + GraphRAG 链路（与截图提问完全一致的讲解流程）。
+   */
+  async function uploadVideo(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    event.target.value = '';
+    if (!hasLLMSettings()) {
+      window.requireLLMConfigured?.();
+      return;
+    }
+    if (!localStorage.getItem('cm_token')) {
+      showToast('视频讲解需要登录（抽帧在服务端完成）', 'info', 2600);
+      return;
+    }
+    if (isChatStreaming() || uploadStore.get().busy) {
+      showToast('请等待当前任务完成后再上传视频', 'info');
+      return;
+    }
+    if (file.size > 60 * 1024 * 1024) {
+      showToast('视频超过 60MB 上限，请压缩或截取片段后再上传', 'info', 3000);
+      return;
+    }
+    const input = document.getElementById('user-input');
+    const q = input.value.trim() || '这段视频讲了什么？请提取板书与代码，并讲解关键步骤。';
+    input.value = '';
+    const userTime = new Date().toISOString();
+    const userLabel = `[视频] ${file.name}\n${q}`;
+    hideWelcome();
+    addMessage('user', userLabel, false, formatChatTime(userTime));
+    window.__cmLastQuery = q;
+    uploadStore.set({ busy: true, kind: 'video', status: '正在抽取关键帧…' });
+    const ph = addMessage('assistant', '正在抽取视频关键帧并转写（只在本机抽帧，原视频不上传云端）…', true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('question', q);
+      /** @type {Record<string, string>} */
+      const headers = {};
+      const token = localStorage.getItem('cm_token');
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      const res = await fetch(API + '/multimodal/describe-video', {
+        method: 'POST',
+        headers,
+        body: form,
+      }).then((r) => r.json());
+      ph.remove();
+      if (!res.ok) {
+        addMessage('assistant', res.message || '视频识别失败', false);
+        return;
+      }
+      const desc = String(res.description || '').trim();
+      if (!desc) {
+        addMessage('assistant', '未能从视频中识别出有效内容，请换一段更清晰的视频。', false);
+        return;
+      }
+      const prompt = `【用户上传视频的识别结果（关键帧转写）】\n${desc}\n\n【用户问题】\n${q}\n\n`
+        + '请按帧顺序串起讲解，指出板书或代码中的关键步骤；涉及代码时给出可运行示例。';
+      await sendPrompt(prompt, {
+        displayText: userLabel,
+        skipUserBubble: true,
+        userTime,
+        onEnd: (answer, aiWrap) => _offerCodeAnalysis(aiWrap, answer),
+      });
+    } catch (err) {
+      ph.remove();
+      addMessage('assistant', `视频识别失败：${err.message || err}`, false);
+    } finally {
+      uploadStore.set({ busy: false, kind: '', status: '' });
+    }
   }
 
   // 可选 PWA：静态资源离线缓存，仅注册在 http(s) 环境下
@@ -695,4 +773,4 @@ Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, dismiss
   }
 
 // HTML 内联 onclick / onchange 需要全局可见
-Object.assign(window, { openLogin, closeLogin, showLoginHint, fillDemo, refreshUserUI, doLogout, doLogin, checkAPI, switchTab, updateSidebar, loadSidePractice, loadSideWeak, sendMessage, sendQuick, startFromCard, trackTopics, clearTopics, hideWelcome, toggleCodePanel, clearCode, runCode, analyzeCode, uploadImage, reloadChatForCurrentUser, clearChatUI });
+Object.assign(window, { openLogin, closeLogin, showLoginHint, fillDemo, refreshUserUI, doLogout, doLogin, checkAPI, switchTab, updateSidebar, loadSidePractice, loadSideWeak, sendMessage, sendQuick, startFromCard, trackTopics, clearTopics, hideWelcome, toggleCodePanel, clearCode, runCode, analyzeCode, uploadImage, uploadVideo, reloadChatForCurrentUser, clearChatUI });
