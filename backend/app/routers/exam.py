@@ -1,13 +1,20 @@
 """出题与批改路由"""
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from typing import List, Optional
 from app.core.llm_config import LLMConfig, require_llm_config
+from app.core.ratelimit import RateLimiter, client_ip
+from app.core.security import get_optional_user
 from app.knowledge.majors import normalize_major_id
 from app.services.exam_service import get_exam
 from app.services.grading_service import get_grade
 
 router = APIRouter(prefix="/api/exam", tags=["出题批改"])
+
+# 判题接口对游客开放（会真的执行提交代码），单独限流，避免被当成压测/挖矿入口。
+# 单 IP 每分钟 10 次：正常练习足够，脚本刷则立即被挡住。
+GRADE_RATE_LIMIT_PER_MIN = 10
+_grade_limiter = RateLimiter(GRADE_RATE_LIMIT_PER_MIN)
 
 
 def _checked_major(value: Optional[str]) -> Optional[str]:
@@ -64,10 +71,23 @@ async def generate_paper(req: PaperRequest, config: LLMConfig = Depends(require_
 
 
 @router.post("/grade")
-async def grade_code(req: GradeRequest):
+async def grade_code(
+    req: GradeRequest,
+    request: Request,
+    user: Optional[dict] = Depends(get_optional_user),
+):
     """按题目快照中的判题方案做确定性判分，不调用 LLM、不需要 Key。"""
     if not req.question:
         raise HTTPException(status_code=400, detail="缺少题目快照 question")
+    # 游客按 IP 限流；已登录用户有账号约束，不再重复计数
+    if not user:
+        ok, _remaining = _grade_limiter.check(f"ip:{client_ip(request)}")
+        if not ok:
+            raise HTTPException(
+                status_code=429,
+                detail=f"判题请求过于频繁，请稍后再试（每分钟 {GRADE_RATE_LIMIT_PER_MIN} 次）",
+                headers={"Retry-After": "60"},
+            )
     grade = get_grade()
     try:
         return grade.grade(req.question, answer=req.answer or "", code=req.code or "")

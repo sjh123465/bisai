@@ -5,7 +5,7 @@
  * 书籍只对上传者可见；解析/向量化在服务端后台进行。
  * 本模块只操作 UI 与 localStorage，检索逻辑由后端 KnowledgeRouter 完成。
  */
-import { escapeHtml } from '../core/render.js';
+import { escapeHtml, jsStr } from '../core/render.js';
 import { showSkeleton, showToast, openModal, closeModal } from '../components/ui.js';
 import {
   getKnowledgeScope,
@@ -122,7 +122,7 @@ function _renderScope() {
     return `
       <label class="books-check">
         <input type="checkbox" ${scope.majors.includes(m.id) ? 'checked' : ''}
-               onchange="toggleMajorScope('${m.id}', this.checked)">
+               onchange="toggleMajorScope(${jsStr(m.id)}, this.checked)">
         <span class="books-check-text">
           <strong>${escapeHtml(m.name)}</strong>
           ${stat ? `<span class="footnote">${escapeHtml(stat)}</span>` : ''}
@@ -174,7 +174,7 @@ function _renderBooks() {
     return `
       <label class="book-item ${selected ? 'selected' : ''} ${ready ? '' : 'disabled'}">
         <input type="checkbox" ${selected ? 'checked' : ''} ${ready ? '' : 'disabled'}
-               onchange="toggleBookScope('${book.id}', this.checked)">
+               onchange="toggleBookScope(${jsStr(book.id)}, this.checked)">
         <div class="book-main">
           <div class="book-title">
             ${escapeHtml(book.title || book.filename || '未命名')}
@@ -189,8 +189,8 @@ function _renderBooks() {
           ${book.error ? `<div class="book-error">${escapeHtml(book.error)}</div>` : ''}
         </div>
         <div class="book-actions">
-          ${canReindex ? `<button class="btn btn-ghost btn-xs" onclick="event.preventDefault();event.stopPropagation();reindexBook('${book.id}')">重建索引</button>` : ''}
-          <button class="btn btn-quiet btn-xs" onclick="event.preventDefault();event.stopPropagation();deleteBook('${book.id}')">
+          ${canReindex ? `<button class="btn btn-ghost btn-xs" onclick="event.preventDefault();event.stopPropagation();reindexBook(${jsStr(book.id)})">重建索引</button>` : ''}
+          <button class="btn btn-quiet btn-xs" onclick="event.preventDefault();event.stopPropagation();deleteBook(${jsStr(book.id)})">
             <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-trash"></use></svg>删除
           </button>
         </div>

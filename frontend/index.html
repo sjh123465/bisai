@@ -641,7 +641,8 @@
 </main>
 
 <!-- ============ JS ============ -->
-<script type="module" src="./js/app.js?v=12"></script>
+<!-- 不加手写版本号：/static 走 no-cache + ETag 协商，SW 对 HTML/JS 也是网络优先，改完即生效 -->
+<script type="module" src="./js/app.js"></script>
 
 <!-- ============ 个人学情档案 ============ -->
 <div id="profile-detail-modal" class="modal-overlay hidden" style="z-index:115" onclick="if(event.target===this)closeProfileDetail()">

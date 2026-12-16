@@ -65,7 +65,8 @@
 - **Reranker 重排序**：向量粗召回 Top-K 后二次重排——规则重排（图谱关联加权 + 余弦相似度）；若请求携带智谱 Key，自动升级为 **embedding-3（2048 维）** 语义重排。
 - **Agent 错误自恢复**：工具调用失败自动重试一次；仍失败则降级为 LLM 直接推理作答，并在回答前明确提示「工具暂时不可用」，不会直接抛错给用户。
 - **代码分析**：Python AST 检测嵌套循环、递归、死循环、复杂度启发式；pycodestyle 风格检查。
-- **安全执行**：subprocess 沙箱 + 危险模块黑名单 + 超时 + 源码长度上限（20,000 字符）+ 输出截断（20,000 字符）+ POSIX 资源限制（256 MB 地址空间 / 64 个文件描述符）；审计日志只记录源码 sha256 前缀、长度与结果，不落盘原始代码。可选 Docker 模式（当前镜像未内置 docker CLI，默认 subprocess）。
+- **安全执行**：subprocess 沙箱 + 危险模块黑名单 + 超时 + 源码长度上限（20,000 字符）+ 输出截断（20,000 字符）+ POSIX 资源限制（256 MB 地址空间 / 64 个文件描述符）；子进程以 `python -s -P -B` 启动（不加载用户 site-packages、不把脚本目录加入 `sys.path`），`cwd` 指向独立临时目录（相对路径写入落在临时目录而非仓库），POSIX 下若以 root 运行则 `setuid/setgid` 降权到 nobody；审计日志只记录源码 sha256 前缀、长度与结果，不落盘原始代码。可选 Docker 模式（当前镜像未内置 docker CLI，默认 subprocess）。
+- **判题限流**：`/api/exam/grade` 对游客开放（会真的执行提交代码），按 IP 独立限流 10 次/分钟，超限返回 429；已登录用户按账号约束不再重复计数。
 - **内容安全**：输入侧识别并剥离提示词注入（忽略指令、索取系统提示词、越狱模板），输出侧对系统命令、递归删除、反弹连接等高风险代码附加风险提示；全部规则本地执行，不依赖外部审核服务。
 - **MCP 工具服务**：除内置 Function Calling 外，另提供 stdio MCP Server（`initialize` / `tools/list` / `tools/call`），把知识检索、外部知识源、AST 分析、沙箱执行、学习路径五个能力暴露给支持 MCP 的客户端。
 - **检索评测**：84 条人工标注问题（四个专业，问题 → 期望知识节点），`python scripts/eval_retrieval.py [--major cs|math|physics|econ]` 输出 Recall@5 与 MRR。本地链路实测：CS 100% / 0.932，高数 94.4% / 0.880，大物 100% / 0.969，经济学 100% / 0.919；总体 Recall@5 98.8%、MRR 0.925。
@@ -193,7 +194,7 @@ python -m ruff check app tests scripts
 python -m pytest tests -v
 ```
 
-当前测试集 **179 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 6 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **181 项**（后端），另有前端 Vitest 13 项 + Playwright E2E 6 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -218,6 +219,10 @@ ECharts 仍由 `ensureEcharts` 懒加载，Vite 生产构建额外拆分端侧 A
 
 生产构建是**可选项**：默认仍直接服务 `frontend/` 的零构建 ES Modules，断网演示不依赖 Node；
 构建产物位于 `frontend/dist/`，可通过 `/static/dist/index.html` 访问，`vendor/` 会原样复制以保留离线依赖。
+
+**缓存策略**：`/static/vendor/*`（marked、DOMPurify、ECharts、端侧 ONNX 运行时等）内容稳定，长缓存 7 天；
+其余 `/static`（HTML、业务 JS、CSS）走 `Cache-Control: no-cache` + ETag 协商，Service Worker 对 HTML/JS 也是网络优先。
+所以 `index.html` 里不再手工维护 `app.js?v=N` 这类版本号——改完刷新即生效，避免漏改版本号导致老页面加载旧模块。
 
 核心模块（`env` / SSE 解析 / 对话本地存储 / 知识范围）以 TypeScript 编写，
 源码在 `frontend/src/core/`，编译产物提交到 `frontend/js/core/`；
@@ -278,7 +283,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 前端静态目录已修复为同时兼容本地与镜像布局。
 - 数据持久化：命名卷 `codementor-data` 挂载到 `/app/data`，重建容器不丢班级作业与学情数据。
 - 健康检查：容器内每 30 秒请求一次 `/health`，`restart: unless-stopped` 会在异常退出后自动拉起。
-- 默认 `SANDBOX_MODE=subprocess`；镜像未安装 docker CLI，因此不是强隔离。
+- 默认 `SANDBOX_MODE=subprocess`；镜像未安装 docker CLI，因此不是强隔离。**这是刻意的取舍**：给容器挂 `docker.sock` 或装 docker CLI 等于把宿主机 root 交给容器内的用户代码，安全强度反而下降；需要强隔离请把后端直接跑在宿主机上并设 `SANDBOX_MODE=docker`。subprocess 模式的补充加固是 `-s -P -B` 启动参数、独立临时 `cwd` 与 POSIX root 降权到 nobody。
 - 比赛/演示环境也可以直接用源码运行。
 
 ---
@@ -578,7 +583,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **179 个后端用例 + 13 个前端用例 + 6 条 E2E，全部通过**（后端约 20–40 秒，前端约 3 秒，E2E 约 13 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
+当前共 **181 个后端用例 + 13 个前端用例 + 6 条 E2E，全部通过**（后端约 20–40 秒，前端约 3 秒，E2E 约 13 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
 
 覆盖：
 

@@ -10,7 +10,6 @@ class Settings(BaseSettings):
 
     # Sandbox
     sandbox_timeout: int = 5
-    sandbox_allowed_langs: str = "python"
     # 沙箱隔离模式: auto(有 Docker 用 Docker，否则 subprocess) / docker / subprocess
     sandbox_mode: str = "auto"
     sandbox_docker_image: str = "python:3.11-slim"

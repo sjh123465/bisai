@@ -41,3 +41,17 @@ def test_client_ip_uses_first_forwarded_for_when_trusted(monkeypatch):
     monkeypatch.setattr(rl_mod, "get_settings", lambda: type("C", (), {"trust_proxy_headers": True})())
     req = _request({"X-Forwarded-For": "9.9.9.9, 10.0.0.1"})
     assert client_ip(req) == "9.9.9.9"
+
+
+def test_grade_endpoint_limits_guests(client):
+    """判题接口对游客开放且会执行提交代码，需按 IP 单独限流。"""
+    from app.routers import exam as exam_mod
+
+    exam_mod._grade_limiter._buckets.clear()
+    body = {"question": {"type": "choice", "answer": "A"}, "answer": "A"}
+    try:
+        for _ in range(exam_mod.GRADE_RATE_LIMIT_PER_MIN):
+            assert client.post("/api/exam/grade", json=body).status_code == 200
+        assert client.post("/api/exam/grade", json=body).status_code == 429
+    finally:
+        exam_mod._grade_limiter._buckets.clear()

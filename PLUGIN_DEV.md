@@ -277,7 +277,7 @@ class KnowledgeResult:
 
 - 主题写在 `<html data-theme="dark|light">`，选择存 `localStorage.cm_theme`；`index.html` 头部内联脚本在首屏前应用，`app.js` 只负责同步按钮文案与图标。
 - 新增深色样式需同时覆盖 `theme.css` 的 `html[data-theme="dark"]` 变量与 Tailwind 工具类（`text-slate-*`、`bg-slate-*` 等）映射。
-- Service Worker：vendor 缓存优先；HTML / CSS / 业务 JS 网络优先、失败回退缓存。**修改静态资源后必须递增 `sw.js` 的 `CACHE` 版本**（当前 `cm-static-v2`），否则老用户会长期命中旧样式。
+- Service Worker：vendor 缓存优先；HTML / CSS / 业务 JS 网络优先、失败回退缓存。**修改静态资源后必须递增 `sw.js` 的 `CACHE` 版本**（当前 `cm-static-v7`），否则老用户会长期命中旧样式。
 
 ### 3. 知识 API 响应模型与 ETag
 

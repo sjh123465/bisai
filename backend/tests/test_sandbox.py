@@ -1,4 +1,6 @@
 """沙箱服务单元测试（subprocess 模式）"""
+import os
+
 from app.services.sandbox_service import execute_python, run_test_cases
 
 
@@ -94,3 +96,19 @@ def test_test_cases_fail_wrong_answer():
     res = run_test_cases(code, [{"input": "3", "expected": "6"}])
     assert res["passed"] == 0
     assert res["details"][0]["actual"] == "4"
+
+
+def test_relative_path_write_stays_out_of_repo(monkeypatch):
+    """子进程 cwd 已指向临时目录：相对路径写入不会落到仓库"""
+    import app.services.sandbox_service as sb
+
+    monkeypatch.setattr(sb, "_check_dangerous_imports", lambda source: None)
+    probe = "sandbox_probe_relative.txt"
+    repo_probe = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", probe))
+    if os.path.exists(repo_probe):
+        os.remove(repo_probe)
+
+    r = execute_python(f"open({probe!r}, 'w').write('x')", timeout=5)
+
+    assert r.success is True, r.error
+    assert not os.path.exists(repo_probe)

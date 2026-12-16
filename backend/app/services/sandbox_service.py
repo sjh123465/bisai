@@ -9,6 +9,7 @@ Docker 隔离参数：无网络、128MB 内存、0.5 CPU、64 进程数上限、
 import subprocess
 import sys
 import os
+import shutil
 import tempfile
 import hashlib
 from typing import Optional
@@ -24,6 +25,14 @@ MAX_OUTPUT_CHARS = 20_000
 # 判题用例上限：判分接口对未登录用户开放，防止被当作压测/爆破入口
 MAX_TEST_CASES = 20
 MAX_CASE_CHARS = 4_000
+# 子进程隔离参数（3.11+）：
+#   -s 不加载用户 site-packages（不继承本机 pip 包）
+#   -P 不把脚本所在目录加入 sys.path（无法 import 仓库里的模块）
+#   -B 不写 .pyc
+# 注意不要用 -I：它会连 PYTHONIOENCODING 一起忽略，中文输出在 Windows 上会变成 GBK 而解码失败
+PYTHON_FLAGS = ("-s", "-P", "-B")
+# 降权目标：nobody / nogroup（大多数 Linux 镜像都有）
+UNPRIVILEGED_UID = 65534
 
 
 def _audit(source: str, mode: str, timeout: int, result: "ExecuteResult") -> None:
@@ -106,7 +115,7 @@ def _docker_cmd(tmp_file: str, image: str) -> list[str]:
 
 
 def _limit_resources() -> None:
-    """POSIX 下限制地址空间、CPU 与文件描述符；Windows 由超时与输出上限兜底。"""
+    """POSIX 下限制地址空间、CPU 与文件描述符，并降权到 nobody；Windows 由超时与输出上限兜底。"""
     if os.name == "nt":
         return
     try:
@@ -117,9 +126,35 @@ def _limit_resources() -> None:
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     except Exception:
         pass
+    # 容器/服务器常以 root 运行：降权后即便逃出 AST 检查，也改不动仓库与服务端文件
+    try:
+        if os.geteuid() == 0:
+            os.setgroups([])
+            os.setgid(UNPRIVILEGED_UID)
+            os.setuid(UNPRIVILEGED_UID)
+    except Exception:
+        pass
 
 
-def _run(cmd: list[str], input_data: str, timeout: int) -> ExecuteResult:
+def _allow_unprivileged_child(path: str, mode: int) -> None:
+    """以 root 运行时子进程会降权到 nobody，需要放开临时目录/脚本的读权限。"""
+    if os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return
+    try:
+        os.chmod(path, mode)
+    except Exception:
+        pass
+
+
+def _workdir() -> str:
+    """独立临时工作目录：子进程 cwd 指到这里，相对路径写入不会落到仓库。"""
+    path = tempfile.mkdtemp(prefix="cm_sandbox_")
+    # 1777：降权后的 nobody 也能写，但删不掉别人的文件
+    _allow_unprivileged_child(path, 0o1777)
+    return path
+
+
+def _run(cmd: list[str], input_data: str, timeout: int, cwd: Optional[str] = None) -> ExecuteResult:
     """统一执行入口，返回 ExecuteResult"""
     import time as _time
     start = _time.time()
@@ -135,6 +170,7 @@ def _run(cmd: list[str], input_data: str, timeout: int) -> ExecuteResult:
             capture_output=True,
             text=True,
             timeout=timeout,
+            cwd=cwd,
             env={"PATH": os.environ.get("PATH", ""), "PYTHONIOENCODING": "utf-8"},
             **kwargs,
         )
@@ -233,48 +269,38 @@ def execute_python(source: str, timeout: Optional[int] = None) -> ExecuteResult:
         if danger:
             return ExecuteResult(success=False, error=danger)
 
-    fd, tmp_file = tempfile.mkstemp(suffix=".py")
-    os.close(fd)
+    workdir = _workdir()
+    tmp_file = os.path.join(workdir, "user_code.py")
     try:
         with open(tmp_file, "w", encoding="utf-8") as f:
             f.write(source)
+        _allow_unprivileged_child(tmp_file, 0o644)
         if mode == "docker":
             cmd = _docker_cmd(tmp_file, cfg.sandbox_docker_image)
-            result = _run(cmd, "", timeout)
+            result = _run(cmd, "", timeout, cwd=workdir)
             # Docker 镜像缺失等场景：自动降级 subprocess
             err_l = (result.error or "").lower()
             if not result.timed_out and ("unable to find image" in err_l or "no such image" in err_l):
                 logger.warning("Docker 镜像不可用，降级 subprocess 模式")
                 global _docker_ok
                 _docker_ok = False
-                result = _fallback_exec(source, timeout)
+                result = _fallback_exec(source, timeout, workdir)
             _audit(source, mode, timeout, result)
             return result
-        result = _fallback_exec(source, timeout)
+        result = _fallback_exec(source, timeout, workdir)
         _audit(source, mode, timeout, result)
         return result
     finally:
-        if os.path.exists(tmp_file):
-            try:
-                os.remove(tmp_file)
-            except Exception:
-                pass
+        shutil.rmtree(workdir, ignore_errors=True)
 
 
-def _fallback_exec(source: str, timeout: int) -> ExecuteResult:
+def _fallback_exec(source: str, timeout: int, workdir: str) -> ExecuteResult:
     """subprocess 直接执行（Windows Demo 模式）"""
-    fd, tmp_file = tempfile.mkstemp(suffix=".py")
-    os.close(fd)
-    try:
-        with open(tmp_file, "w", encoding="utf-8") as f:
-            f.write(source)
-        return _run([sys.executable, tmp_file], "", timeout)
-    finally:
-        if os.path.exists(tmp_file):
-            try:
-                os.remove(tmp_file)
-            except Exception:
-                pass
+    tmp_file = os.path.join(workdir, "user_code.py")
+    with open(tmp_file, "w", encoding="utf-8") as f:
+        f.write(source)
+    _allow_unprivileged_child(tmp_file, 0o644)
+    return _run([sys.executable, *PYTHON_FLAGS, tmp_file], "", timeout, cwd=workdir)
 
 
 def run_test_cases(source: str, test_cases: list[dict]) -> dict:
@@ -297,11 +323,12 @@ def run_test_cases(source: str, test_cases: list[dict]) -> dict:
     cfg = get_settings()
     results = []
     passed = 0
-    fd, tmp_file = tempfile.mkstemp(suffix=".py")
-    os.close(fd)
+    workdir = _workdir()
+    tmp_file = os.path.join(workdir, "user_code.py")
     try:
         with open(tmp_file, "w", encoding="utf-8") as f:
             f.write(source)
+        _allow_unprivileged_child(tmp_file, 0o644)
 
         for i, tc in enumerate(test_cases):
             input_data = str(tc.get("input", ""))[:MAX_CASE_CHARS]
@@ -309,9 +336,9 @@ def run_test_cases(source: str, test_cases: list[dict]) -> dict:
             if mode == "docker":
                 cmd = _docker_cmd(tmp_file, cfg.sandbox_docker_image)
             else:
-                cmd = [sys.executable, tmp_file]
+                cmd = [sys.executable, *PYTHON_FLAGS, tmp_file]
             # 统一走 _run：POSIX 下带资源限制，输出统一截断
-            res = _run(cmd, input_data, min(5, cfg.sandbox_timeout))
+            res = _run(cmd, input_data, min(5, cfg.sandbox_timeout), cwd=workdir)
             stdout, stderr = res.output, res.error
             code = 0 if res.success else 1
             timed_out = res.timed_out
@@ -331,10 +358,6 @@ def run_test_cases(source: str, test_cases: list[dict]) -> dict:
                 "error": (stderr or "")[:200] if code != 0 or timed_out else None,
             })
     finally:
-        if os.path.exists(tmp_file):
-            try:
-                os.remove(tmp_file)
-            except Exception:
-                pass
+        shutil.rmtree(workdir, ignore_errors=True)
 
     return {"passed": passed, "total": len(test_cases), "details": results}
