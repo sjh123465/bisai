@@ -7,6 +7,14 @@ test('首页加载与机构版演示入口', async ({ page }) => {
   await expect(page).toHaveTitle(/CodeMentor/);
   await expect(page.locator('#btn-org')).toBeVisible();
 
+  // 首次引导条：可见 → 点“知道了”必须真的消失（类选择器会覆盖 UA 的 [hidden]）
+  const strip = page.locator('#onboarding-strip');
+  await expect(strip).toBeVisible();
+  await strip.getByRole('button').click();
+  await expect(strip).toBeHidden();
+  await page.reload();
+  await expect(strip).toBeHidden();
+
   await page.click('#btn-org');
   await expect(page.locator('#org-modal')).toBeVisible();
   await expect(page.locator('#org-summary')).toContainText('席位');

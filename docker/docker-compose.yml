@@ -12,7 +12,9 @@ services:
     ports:
       - "8080:8080"
     env_file:
-      - ../backend/.env
+      # 未创建 backend/.env 时不应让整个 compose 直接失败（AUTH_SECRET 等有默认值）
+      - path: ../backend/.env
+        required: false
     environment:
       - SANDBOX_MODE=subprocess
       - RATE_LIMIT_PER_MIN=60

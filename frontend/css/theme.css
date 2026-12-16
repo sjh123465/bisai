@@ -2038,6 +2038,8 @@ html.profile-modal-open body { overflow: hidden; }
 
 /* 首次使用引导：只在欢迎页出现一次 */
 .onboarding-strip { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:14px 0 4px; padding:9px 12px; border:1px dashed var(--line-strong, #DDD5C6); border-radius:8px; color:var(--ink-2, #57524A); font-size:12px; }
+/* 类选择器会覆盖 UA 的 [hidden]{display:none}，必须显式声明，否则“知道了”点了不消失 */
+.onboarding-strip[hidden] { display:none; }
 .onboarding-strip button { flex:none; border:1px solid var(--line-strong, #DDD5C6); background:transparent; color:inherit; border-radius:6px; padding:3px 10px; font-size:12px; cursor:pointer; }
 .onboarding-strip button:hover { background:rgba(140,54,36,.06); }
 
