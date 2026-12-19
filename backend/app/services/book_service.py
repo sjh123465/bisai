@@ -73,8 +73,29 @@ class BookService:
         self._recover_interrupted()
         # 与专业知识库共用同一个 Chroma client，避免同目录多 client 互相失效。
         # 延迟导入：knowledge 注册表 → book_source → 本模块 → vector_service 会构成循环引用。
-        from app.services.vector_service import get_chroma_client
+        from app.services.vector_service import (
+            get_chroma_client,
+            get_chroma_lock,
+            is_hnsw_reader_error,
+            reset_chroma_client,
+        )
         self.client = get_chroma_client(self.cfg.chroma_dir)
+        # 与专业知识库共用同一把锁：后台上传写集合与在线检索读集合不能再并发
+        self.chroma_lock = get_chroma_lock(self.cfg.chroma_dir)
+        self._is_hnsw_reader_error = is_hnsw_reader_error
+        self._reset_chroma_client = reset_chroma_client
+
+    def _with_retry(self, fn):
+        """持有 Chroma 锁执行操作；HNSW reader 失效时重建客户端后重试一次。"""
+        with self.chroma_lock:
+            try:
+                return fn()
+            except Exception as e:
+                if not self._is_hnsw_reader_error(e):
+                    raise
+                logger.warning(f"Chroma 书架集合操作失败，重建客户端后重试: {e}")
+                self._reset_chroma_client(self.cfg.chroma_dir)
+                return fn()
 
     def _recover_interrupted(self):
         """单进程 JSON 存储：重启后把中断的处理任务标记失败，允许重建索引。"""
@@ -319,9 +340,14 @@ class BookService:
                 status="embedding",
                 progress=20,
             )
-            collection = self._ensure_collection(record["user"])
+
+            def _delete_existing():
+                self._with_retry(
+                    lambda: self._ensure_collection(record["user"]).delete(where={"book_id": book_id})
+                )
+
             try:
-                await asyncio.to_thread(collection.delete, where={"book_id": book_id})
+                await asyncio.to_thread(_delete_existing)
             except Exception:
                 pass
 
@@ -342,13 +368,16 @@ class BookService:
                 } for c in batch]
                 ids = [f"{book_id}:{c.index}" for c in batch]
                 vecs = await asyncio.to_thread(embed_local, texts, is_query=False)
-                await asyncio.to_thread(
-                    collection.add,
-                    ids=ids,
-                    documents=texts,
-                    metadatas=metas,
-                    embeddings=vecs,
-                )
+
+                def _add_batch(_ids=ids, _texts=texts, _metas=metas, _vecs=vecs,
+                               _user=record["user"]):
+                    self._with_retry(
+                        lambda: self._ensure_collection(_user).add(
+                            ids=_ids, documents=_texts, metadatas=_metas, embeddings=_vecs
+                        )
+                    )
+
+                await asyncio.to_thread(_add_batch)
                 progress = 20 + int(75 * min(total, start + len(batch)) / max(total, 1))
                 self._update_record(book_id, progress=progress)
 
@@ -372,38 +401,47 @@ class BookService:
             "embedding_dim": dim,
             "index_version": BOOK_INDEX_VERSION,
         }
-        try:
-            collection = self.client.get_or_create_collection(name=name, metadata=meta)
-        except Exception as e:
-            logger.warning(f"书籍向量库打开失败，重建: {e}")
+        with self.chroma_lock:
+            # 每次取当前缓存的最新 client：HNSW reader 失效后 reset 会替换 client
+            client = self._get_client()
             try:
-                self.client.delete_collection(name)
-            except Exception:
-                pass
-            return self.client.get_or_create_collection(name=name, metadata=meta)
+                collection = client.get_or_create_collection(name=name, metadata=meta)
+            except Exception as e:
+                logger.warning(f"书籍向量库打开失败，重建: {e}")
+                try:
+                    client.delete_collection(name)
+                except Exception:
+                    pass
+                return client.get_or_create_collection(name=name, metadata=meta)
 
-        old = collection.metadata or {}
-        old_model = str(old.get("embedding_model", ""))
-        old_version = str(old.get("index_version", ""))
-        try:
-            old_dim = int(old.get("embedding_dim") or 0)
-        except (TypeError, ValueError):
-            old_dim = 0
-        if old_model != model_name or old_dim != dim or old_version != BOOK_INDEX_VERSION:
-            logger.warning(
-                f"书籍向量库标识不匹配（{old_model or '旧索引'} {old_dim or '?'} 维 / "
-                f"{old_version or '旧版本'}），清空并标记旧书待重建"
-            )
-            self.client.delete_collection(name)
-            collection = self.client.get_or_create_collection(name=name, metadata=meta)
-            with self._lock:
-                for rec in self._books.values():
-                    if rec.get("user") == user and rec.get("status") == "ready":
-                        rec["status"] = "needs_reindex"
-                        rec["progress"] = 0
-                        rec["updated_at"] = _now()
-                self._save_index_locked()
-        return collection
+            old = collection.metadata or {}
+            old_model = str(old.get("embedding_model", ""))
+            old_version = str(old.get("index_version", ""))
+            try:
+                old_dim = int(old.get("embedding_dim") or 0)
+            except (TypeError, ValueError):
+                old_dim = 0
+            if old_model != model_name or old_dim != dim or old_version != BOOK_INDEX_VERSION:
+                logger.warning(
+                    f"书籍向量库标识不匹配（{old_model or '旧索引'} {old_dim or '?'} 维 / "
+                    f"{old_version or '旧版本'}），清空并标记旧书待重建"
+                )
+                client.delete_collection(name)
+                collection = client.get_or_create_collection(name=name, metadata=meta)
+                with self._lock:
+                    for rec in self._books.values():
+                        if rec.get("user") == user and rec.get("status") == "ready":
+                            rec["status"] = "needs_reindex"
+                            rec["progress"] = 0
+                            rec["updated_at"] = _now()
+                    self._save_index_locked()
+            return collection
+
+    def _get_client(self):
+        """取当前缓存的最新 Chroma client（reset 后旧引用会失效）。"""
+        from app.services.vector_service import get_chroma_client
+        self.client = get_chroma_client(self.cfg.chroma_dir)
+        return self.client
 
     # ---------------- 检索 ----------------
     async def query(
@@ -425,22 +463,36 @@ class BookService:
         if not ids:
             return []
 
-        collection = self._ensure_collection(user)
-        if collection.count() == 0:
-            return []
         where = {"book_id": ids[0]} if len(ids) == 1 else {"book_id": {"$in": ids}}
         q_vecs = await asyncio.to_thread(embed_local, [query_text], is_query=True)
+
+        def _run_query():
+            def _do():
+                collection = self._ensure_collection(user)
+                total = collection.count()
+                if total == 0:
+                    return None
+                # 多取候选（top_k*4，至少 20）留给混合重排：
+                # 向量召回对「萨奇」「潘卡来」这类专有术语容易漏，词法重叠可补回
+                fetch_k = max(1, min(max(int(top_k) * 4, 20), total))
+                return collection.query(
+                    query_embeddings=q_vecs,
+                    n_results=fetch_k,
+                    where=where,
+                    include=["documents", "metadatas", "distances"],
+                )
+
+            return self._with_retry(_do)
+
         try:
-            result = await asyncio.to_thread(
-                collection.query,
-                query_embeddings=q_vecs,
-                n_results=max(1, min(int(top_k), collection.count())),
-                where=where,
-                include=["documents", "metadatas", "distances"],
-            )
+            result = await asyncio.to_thread(_run_query)
         except Exception as e:
             logger.warning(f"书籍检索失败: {e}")
             return []
+        if result is None:
+            return []
+
+        from app.services.graphrag_service import _lexical_score
 
         out = []
         docs = (result.get("documents") or [[]])[0]
@@ -450,16 +502,23 @@ class BookService:
         for i, doc in enumerate(docs):
             meta = metas[i] if i < len(metas) and metas[i] else {}
             dist = float(dists[i]) if i < len(dists) else 1.0
+            sim = 1.0 - dist
+            lexical = _lexical_score(query_text, doc or "")
+            # 归一化到 0–1，保持与其它知识源（余弦相似度）同一量纲
+            score = (sim + 0.6 * lexical) / 1.6
             out.append({
                 "id": ids_out[i] if i < len(ids_out) else "",
                 "text": doc or "",
                 "metadata": meta,
                 "distance": dist,
-                "score": 1.0 - dist,
+                "score": score,
+                "vector_score": sim,
+                "lexical_score": lexical,
                 "source_type": "book",
                 "source_name": meta.get("title", "我的书架"),
             })
-        return out
+        out.sort(key=lambda item: -item["score"])
+        return out[:max(1, int(top_k))]
 
     # ---------------- 删除 / 重建 ----------------
     def delete_book(self, user: str, book_id: str) -> None:
@@ -471,8 +530,9 @@ class BookService:
             raise BookPermissionError("无权删除这本书")
 
         try:
-            collection = self._ensure_collection(user)
-            collection.delete(where={"book_id": book_id})
+            self._with_retry(
+                lambda: self._ensure_collection(user).delete(where={"book_id": book_id})
+            )
         except Exception as e:
             logger.warning(f"删除书籍向量失败（继续删除文件）: {e}")
         try:

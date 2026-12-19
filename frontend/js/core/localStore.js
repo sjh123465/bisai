@@ -9,9 +9,10 @@
 const VERSION = 1;
 const MAX_HISTORY = 1200;
 const MAX_WRONGBOOK = 300;
-const BKT_INITIAL = 0.3;
-const BKT_CORRECT = 0.15;
-const BKT_WRONG = -0.10;
+// 标准 BKT 四参数，与后端 app/services/bkt_model.py 和 data/models/bkt_params.json 同步
+// （由 backend/scripts/fit_bkt.py 拟合产出；改参数时两边一起改）
+const BKT_PARAMS = { p_l0: 0.25, p_transit: 0.20, p_guess: 0.13, p_slip: 0.05 };
+const BKT_INITIAL = BKT_PARAMS.p_l0;
 const BKT_MIN = 0.05;
 const BKT_MAX = 0.98;
 
@@ -75,11 +76,27 @@ function clamp(v) {
   return Math.max(BKT_MIN, Math.min(BKT_MAX, v));
 }
 
+/** 标准 BKT 更新：观测后验 + 学习转移（与后端 bkt_model.observe 一致）。 */
+function bktObserve(prev, correct) {
+  const p = BKT_PARAMS;
+  let num;
+  let den;
+  if (correct) {
+    num = prev * (1 - p.p_slip);
+    den = num + (1 - prev) * p.p_guess;
+  } else {
+    num = prev * p.p_slip;
+    den = num + (1 - prev) * (1 - p.p_guess);
+  }
+  const posterior = den > 0 ? num / den : prev;
+  return clamp(posterior + (1 - posterior) * p.p_transit);
+}
+
 function _applyAnswer(profile, conceptId, conceptName, correct, time, source, assignmentId, question, answer, skipWrongbook = false) {
   const cid = conceptId || (question && question.concept_id) || 'unknown';
   const name = conceptName || (question && question.concept) || profile.names[cid] || cid;
   const prev = typeof profile.mastery[cid] === 'number' ? profile.mastery[cid] : BKT_INITIAL;
-  const next = clamp(prev + (correct ? BKT_CORRECT : BKT_WRONG));
+  const next = bktObserve(prev, correct);
   profile.mastery[cid] = next;
   profile.names[cid] = name;
   profile.history.push({
@@ -204,7 +221,7 @@ function _sortByTime(records) {
 function _replayMastery(records) {
   let mastery = BKT_INITIAL;
   return records.map((r, i) => {
-    mastery = clamp(mastery + (r.correct ? BKT_CORRECT : BKT_WRONG));
+    mastery = bktObserve(mastery, r.correct);
     return {
       index: i + 1,
       time: r.time,
@@ -431,7 +448,7 @@ function getDailyTrend(days = 7, source = 'all') {
     if (Number.isNaN(t.getTime())) continue;
     if (t < start) {
       const prev = typeof state[r.concept_id] === 'number' ? state[r.concept_id] : BKT_INITIAL;
-      state[r.concept_id] = clamp(prev + (r.correct ? BKT_CORRECT : BKT_WRONG));
+      state[r.concept_id] = bktObserve(prev, r.correct);
     } else {
       pending.push({ ...r, _t: t });
     }
@@ -451,7 +468,7 @@ function getDailyTrend(days = 7, source = 'all') {
       const r = pending[idx];
       if (r._t >= dayStart) {
         const prev = typeof state[r.concept_id] === 'number' ? state[r.concept_id] : BKT_INITIAL;
-        state[r.concept_id] = clamp(prev + (r.correct ? BKT_CORRECT : BKT_WRONG));
+        state[r.concept_id] = bktObserve(prev, r.correct);
         answered++;
         if (r.correct) correct++;
       }

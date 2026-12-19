@@ -68,7 +68,7 @@ CodeMentor/
 │  ├─ app/mcp/server.py      # 可选：MCP stdio 工具服务
 │  ├─ data/                  # users.json、classroom.json、graphs/*.json、chroma/、books/
 │  ├─ scripts/               # eval_retrieval.py（检索）、eval_answer_quality.py（回答质量）
-│  ├─ tests/                 # pytest（197 条）
+│  ├─ tests/                 # pytest（202 条）
 │  └─ requirements.txt
 ├─ e2e/                      # Playwright 端到端（6 条）
 └─ docs/                     # 演示脚本、评测报告、商业价值
@@ -304,7 +304,7 @@ python -m ruff check app tests scripts
 python -m pytest tests -v
 ```
 
-当前测试集 **197 项**（后端），另有前端 Vitest 39 项 + Playwright E2E 6 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
+当前测试集 **202 项**（后端），另有前端 Vitest 39 项 + Playwright E2E 6 项。`pytest.ini` 已配置 `pythonpath = .`，不要再用裸 `pytest tests`（旧 README 的写法在部分环境会导致 `ModuleNotFoundError: app`）。
 
 ### 前端工具链（可选，仅开发时需要 Node.js）
 
@@ -725,7 +725,7 @@ cd backend
 python -m pytest tests -v
 ```
 
-当前共 **197 个后端用例 + 39 个前端用例 + 6 条 E2E，全部通过**（后端约 20–40 秒，前端约 3 秒，E2E 约 13 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
+当前共 **202 个后端用例 + 39 个前端用例 + 6 条 E2E，全部通过**（后端约 20–40 秒，前端约 3 秒，E2E 约 13 秒）。后端全量覆盖率实测 **69%**（CI 阈值 65%）。
 
 覆盖：
 

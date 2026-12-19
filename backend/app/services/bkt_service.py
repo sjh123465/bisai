@@ -1,14 +1,23 @@
-"""BKT 贝叶斯知识追踪 — 极简实现
-基于学生答题历史，计算每个知识点的"掌握概率"
-P(掌握) = P(T) / (P(T) + P(F))，其中 T = 答对次数加权，F = 答错次数加权
-简化版（比赛 Demo 足够）：
-  答对一次 +0.15 掌握度，答错一次 -0.10 掌握度，初始 0.3，范围 [0, 1]
+"""BKT 贝叶斯知识追踪 — 标准四参数模型
+
+每个知识点维护「已掌握」的概率，参数见 ``bkt_model.py``：
+初始掌握 p_l0、学习转移 p_transit、猜对 p_guess、失误 p_slip。
+一次答题后按贝叶斯公式更新后验，再做学习转移（见 bkt_model.observe）。
+
+参数由 ``scripts/fit_bkt.py`` 在答题日志上拟合，写入
+``data/models/bkt_params.json``；文件不存在时使用默认参数，保证可用。
 """
 import json
 import os
 from app.core.config import get_settings
 from app.core.jsonio import atomic_write_json, path_lock
 from app.core.logger import get_logger
+from app.services.bkt_model import (
+    BKTParams,
+    DEFAULT_PARAMS,
+    load_params,
+    observe,
+)
 
 logger = get_logger("bkt")
 
@@ -19,6 +28,9 @@ class BKTService:
         self.data_file = os.path.join(self.cfg.data_dir, "bkt_data.json")
         self._data: dict[str, dict[str, float]] = {}  # {student_id: {concept_id: mastery_score}}
         self._history: dict[str, list[dict]] = {}  # {student_id: [{concept_id, correct, timestamp}]}
+        self.params: BKTParams = load_params(
+            os.path.join(self.cfg.data_dir, "models", "bkt_params.json")
+        )
         self._load()
 
     def _load(self):
@@ -39,17 +51,14 @@ class BKTService:
             )
 
     def record_answer(self, student_id: str, concept_id: str, correct: bool):
-        """记录答题，更新掌握度"""
+        """记录答题，按 BKT 公式更新掌握概率"""
         if student_id not in self._data:
             self._data[student_id] = {}
         if concept_id not in self._data[student_id]:
-            self._data[student_id][concept_id] = 0.3  # 初始掌握度
+            self._data[student_id][concept_id] = self.params.p_l0
 
-        # 更新
-        delta = 0.15 if correct else -0.10
-        self._data[student_id][concept_id] = max(
-            0.05, min(0.98, self._data[student_id][concept_id] + delta)
-        )
+        prev = self._data[student_id][concept_id]
+        self._data[student_id][concept_id] = observe(prev, correct, self.params)
 
         # 历史
         from datetime import datetime
@@ -92,8 +101,8 @@ class BKTService:
             except (KeyError, ValueError):
                 continue
             correct = bool(r.get("correct"))
-            base = replay.get(cid, 0.3)
-            replay[cid] = max(0.05, min(0.98, base + (0.15 if correct else -0.10)))
+            base = replay.get(cid, self.params.p_l0)
+            replay[cid] = observe(base, correct, self.params)
             if d < start:
                 continue  # 窗口外的历史只用于重放初值
             buckets[d]["answered"] += 1
@@ -150,7 +159,7 @@ class BKTService:
         return list(self._data.keys())
 
     def get_mastery_for(self, student_id: str, concept_id: str) -> float:
-        return self._data.get(student_id, {}).get(concept_id, 0.3)
+        return self._data.get(student_id, {}).get(concept_id, self.params.p_l0)
 
     def get_weak_points(self, student_id: str, threshold: float = 0.6) -> list[dict]:
         """获取薄弱知识点（掌握度低于阈值）"""

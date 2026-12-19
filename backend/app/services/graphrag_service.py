@@ -16,6 +16,8 @@ logger = get_logger("graphrag")
 
 # 规则重排时，图谱节点在向量相似度之外的权重加成
 GRAPH_NODE_WEIGHT = 0.3
+# 规则重排时词法相关度权重（其余 1 - LEXICAL_WEIGHT 给向量余弦相似度）
+LEXICAL_WEIGHT = 0.35
 # embedding-3 Reranker 与规则分数的阈值差（小于此值认为接近，才触发 LLM 裁决）
 RERANK_THRESHOLD = 0.1
 # 对比类问句：拆成多实体分别检索，避免「A 和 B 的区别」只召回其中一个
@@ -50,6 +52,8 @@ class GraphRAGService:
         node_top_k: int = 5,
         config: Optional[LLMConfig] = None,
         mode: str = "full",
+        graph_weight: float = GRAPH_NODE_WEIGHT,
+        lexical_weight: float = LEXICAL_WEIGHT,
     ) -> dict:
         """
         混合检索 + Reranker：
@@ -62,6 +66,9 @@ class GraphRAGService:
         - vector_graph：向量 + 图谱扩展（不重排）
         - vector_graph_lexical：向量 + 图谱扩展 + 词法重排（不加图谱权重）
         - full：完整混合重排
+
+        graph_weight / lexical_weight 仅影响规则重排，默认值保持原线上行为；
+        由 scripts/tune_retrieval.py 做超参扫描时显式传入。
         """
         if mode not in ("vector", "vector_graph", "vector_graph_lexical", "full"):
             mode = "full"
@@ -110,7 +117,10 @@ class GraphRAGService:
             downstream_map[node["id"]] = self.graph.get_downstream(node["id"])
 
         # 3. Reranker
-        vector_results = await self._rerank(query, vector_results, config, mode)
+        vector_results = await self._rerank(
+            query, vector_results, config, mode,
+            graph_weight=graph_weight, lexical_weight=lexical_weight, node_top_k=node_top_k,
+        )
 
         return {
             "query": query,
@@ -145,6 +155,9 @@ class GraphRAGService:
         candidates: list[dict],
         config: Optional[LLMConfig],
         mode: str = "full",
+        graph_weight: float = GRAPH_NODE_WEIGHT,
+        lexical_weight: float = LEXICAL_WEIGHT,
+        node_top_k: int = 5,
     ) -> list[dict]:
         """对向量候选重排序。优先用 embedding-3，失败则规则。"""
         if len(candidates) <= 1 or mode in ("vector", "vector_graph"):
@@ -163,18 +176,19 @@ class GraphRAGService:
                 logger.info(f"🔁 Hybrid Reranker(embedding-3+lexical): {len(candidates)} 候选已重排")
                 return [c for c, _ in reranked]
 
-        # 规则重排：向量相似度 0.65 + 词法相关度 0.35；完整链路再叠加图谱节点权重
+        # 规则重排：向量相似度 (1 - lexical_weight) + 词法相关度 lexical_weight；
+        # 完整链路再叠加图谱节点权重 graph_weight
         graph_ids = set() if mode == "vector_graph_lexical" else set(
-            n["id"] for n in self._match_nodes(query, top_k=5)
+            n["id"] for n in self._match_nodes(query, top_k=node_top_k)
         )
         scored = []
         for c in candidates:
             dist = c.get("distance", 1.0)
-            base = 0.65 * (1.0 - dist) + 0.35 * _lexical_score(query, c["text"])
+            base = (1.0 - lexical_weight) * (1.0 - dist) + lexical_weight * _lexical_score(query, c["text"])
             # 如果该文档关联图谱节点，加权重
             chapter = c.get("metadata", {}).get("chapter", "")
             if chapter in graph_ids:
-                base += GRAPH_NODE_WEIGHT
+                base += graph_weight
             scored.append((c, base))
         scored.sort(key=lambda x: -x[1])
         logger.info(f"🔁 Hybrid Reranker(规则+lexical): {len(candidates)} 候选已重排")
