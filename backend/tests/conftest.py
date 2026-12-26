@@ -24,10 +24,13 @@ os.environ["GRAPH_DIR"] = os.path.join(_DATA, "graphs")
 os.environ["GRAPH_FILE"] = os.path.join(_DATA, "knowledge_graph.json")
 os.environ["EMBEDDING_CACHE_DIR"] = os.path.join(_SRC, "models")
 os.environ["BOOKS_DIR"] = os.path.join(_DATA, "books")
+os.environ["VOCAB_DIR"] = os.path.join(_DATA, "vocab")
 os.environ["RATE_LIMIT_PER_MIN"] = "100000"   # API 测试不受限流干扰
 os.environ["CHAT_RATE_LIMIT_PER_MIN"] = "100000"
 os.environ["SANDBOX_MODE"] = "subprocess"      # 测试环境无 Docker 依赖
 os.environ["AUTH_SECRET"] = "test-secret"
+# 测试默认不加载 570MB cross-encoder 模型；精排相关用例通过 monkeypatch 注入假模型
+os.environ["RERANKER_ENABLED"] = "0"
 
 # 说明：此处必须在设置环境变量之后再导入 app 相关模块，
 # 否则配置会在正确的数据目录生效前被缓存。

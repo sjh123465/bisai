@@ -39,6 +39,19 @@ def test_book_upload_ingest_scope_and_delete(client, student_headers, teacher_he
     assert ready["chunk_count"] >= 1
     assert ready["title"] == "学生笔记"
 
+    # 入库同时写入 SQLite FTS5 词法索引（切片数一致）
+    from app.services.book_service import get_book_service
+    book_service = get_book_service()
+    assert book_service._text_index_for("student").count_book(book["id"]) == ready["chunk_count"]
+
+    # 书架知识点抽取：入库时落 concepts.json，接口返回候选；仅上传者可见
+    assert int(ready.get("concept_count") or 0) >= 1
+    concepts_resp = client.get(f"/api/books/{book['id']}/concepts", headers=student_headers)
+    assert concepts_resp.status_code == 200, concepts_resp.text
+    concepts = concepts_resp.json()["concepts"]
+    assert concepts and all(c.get("name") and c.get("kind") in ("chapter", "term") for c in concepts)
+    assert client.get(f"/api/books/{book['id']}/concepts", headers=teacher_headers).status_code == 403
+
     listing = client.get("/api/books", headers=student_headers)
     assert listing.status_code == 200
     data = listing.json()

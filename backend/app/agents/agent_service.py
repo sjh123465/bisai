@@ -8,7 +8,9 @@ import asyncio
 import json
 from typing import AsyncGenerator, Optional
 from app.core.llm_config import LLMConfig
+from app.core.config import get_settings
 from app.services.llm_service import LLMService
+from app.knowledge.base import KnowledgeResult
 from app.knowledge.majors import DEFAULT_MAJOR_ID, get_major
 from app.knowledge.registry import resolve_source_ids
 from app.knowledge.router import get_knowledge_router
@@ -18,6 +20,7 @@ from app.services.ast_service import analyze_code, features_to_text
 from app.services.graph_service import get_graph
 from app.services.graphrag_service import get_graphrag
 from app.services.exam_service import get_exam
+from app.services.query_expansion_service import expand_queries, fuse_results
 from app.core.logger import get_logger
 from app.core.safety import (code_risk_notice, detect_high_risk_code,
                              injection_notice, strip_injection,
@@ -273,19 +276,45 @@ class AgentService:
         return items
 
     # ---------- 工具执行 ----------
+    async def _retrieve_knowledge(self, query: str) -> KnowledgeResult:
+        """知识检索入口：查询扩展（用户 Key）→ 多路并行检索 → RRF 融合。
+
+        没有可用 LLM / 关闭扩展 / 扩展失败时，退化为原来的单路检索，行为与之前一致。
+        """
+        cfg = get_settings()
+        queries = [query]
+        if getattr(cfg, "query_expansion_enabled", True):
+            queries = await expand_queries(
+                self.llm, query,
+                max_queries=int(getattr(cfg, "query_expansion_max", 3)),
+                timeout=float(getattr(cfg, "query_expansion_timeout", 4.0)),
+            ) or [query]
+        common = dict(
+            user_id=self.user_id,
+            source_ids=self.knowledge_sources,
+            book_ids=self.book_ids,
+            config=self.llm.config,
+            top_k=5,
+        )
+        if len(queries) <= 1:
+            return await self.knowledge.retrieve(query, **common)
+        results = await asyncio.gather(
+            *(self.knowledge.retrieve(q, **common) for q in queries),
+            return_exceptions=True,
+        )
+        good = [r for r in results if isinstance(r, KnowledgeResult)]
+        if len(good) != len(results):
+            logger.warning(f"查询扩展多路检索有 {len(results) - len(good)} 路失败，已忽略")
+        if not good:
+            return KnowledgeResult()
+        return fuse_results(good, top_k=5)
+
     async def _run_tool(self, tool_name: str, args: dict, profile: Optional[dict] = None) -> str:
         logger.info(f"🔧 执行工具: {tool_name} | args={json.dumps(args, ensure_ascii=False)[:200]}")
         try:
             if tool_name == "search_knowledge":
                 query = args.get("query", "")
-                retrieved = await self.knowledge.retrieve(
-                    query,
-                    user_id=self.user_id,
-                    source_ids=self.knowledge_sources,
-                    book_ids=self.book_ids,
-                    config=self.llm.config,
-                    top_k=5,
-                )
+                retrieved = await self._retrieve_knowledge(query)
                 self._last_sources = self._collect_sources(retrieved)
                 ctx = self.knowledge.format_for_llm(retrieved, max_chunks=5)
                 return ctx or "（知识库未检索到相关内容）"
@@ -508,6 +537,38 @@ class AgentService:
                 "- 如果学生讲得正确且完整，明确说“这一遍讲清楚了”，再补一个边界情境检验。\n"
                 "- 用“你讲对了… / 这里有个漏洞… / 追问：…”的结构，控制在 250 字以内。\n"
             )
+        elif mode_key == "analogy":
+            system_content += (
+                "\n\n## 本轮模式：类比迁移\n"
+                "- 先用一个学生熟悉的生活场景或其他学科的例子来类比当前概念，再回到严格定义。\n"
+                "- 用「类比点 ↔ 对应概念」列出 2–3 条对应关系，并明确指出这个类比在哪里会失效（边界）。\n"
+                "- 如果有多个可选类比，只选最能体现概念核心机制的那一个，不要堆砌。\n"
+                "- 最后留 1 个小问题，让学生判断类比失效的情形。控制在 300 字以内。\n"
+            )
+        elif mode_key == "transfer":
+            system_content += (
+                "\n\n## 本轮模式：语境迁移训练\n"
+                "- 目标不是把知识点讲完，而是检验学生能否把它迁移到新语境。\n"
+                "- 先确认原语境下的核心结构（1 句话），再给出 1 个换场景 / 换学科的同构问题：\n"
+                "  例如把算法思想迁移到排队、物流或调度，把物理模型迁移到经济学，或反过来。\n"
+                "- 明确写出「原语境 → 新语境 → 共同结构」。\n"
+                "- 若学生已给出自己的答案，先点评其迁移是否正确，再补一个追问；\n"
+                "  若还没有作答，只出题并给 1 条思考提示，不要直接给答案。\n"
+            )
+        elif mode_key == "exam":
+            system_content += (
+                "\n\n## 本轮模式：应试冲刺\n"
+                "- 按「考点定位 → 审题关键 → 得分点 / 答题模板 → 常见易错」四段组织，简洁直接。\n"
+                "- 如果题目来自考试或练习，优先指出采分点与容易丢分的地方，不要泛泛而谈。\n"
+                "- 公式与定理要给出适用条件与典型陷阱。控制在 350 字以内。\n"
+            )
+        elif mode_key == "project":
+            system_content += (
+                "\n\n## 本轮模式：项目实战\n"
+                "- 把当前概念落进一个可动手的小项目或真实任务：给出任务目标、3–5 步拆解、验收标准。\n"
+                "- 每一步写清「输入 → 动作 → 产物」，并指出可以先用最小可行版本验证哪一步。\n"
+                "- 优先使用知识范围内的资料；涉及代码时说明如何运行和验证。\n"
+            )
         else:
             system_content += (
                 "\n\n## 本轮模式：直接讲解\n"
@@ -641,14 +702,7 @@ class AgentService:
     async def quick_answer(self, query: str) -> str:
         """快速问答：先走知识源检索，再喂 LLM 组织语言"""
         query, injection_reasons = strip_injection(query)
-        retrieved = await self.knowledge.retrieve(
-            query,
-            user_id=self.user_id,
-            source_ids=self.knowledge_sources,
-            book_ids=self.book_ids,
-            config=self.llm.config,
-            top_k=5,
-        )
+        retrieved = await self._retrieve_knowledge(query)
         ctx = self.knowledge.format_for_llm(retrieved)
         if not retrieved.graph_nodes and not retrieved.chunks:
             return "抱歉，我在当前知识范围内没有找到相关内容。请尝试换个关键词，或检查是否选中了正确的书籍。"

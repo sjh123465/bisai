@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Optional
 
 from app.core.logger import get_logger
+from app.core.retrieval_metrics import retrieval_metrics
 from app.knowledge.base import KnowledgeChunk, KnowledgeResult
 from app.knowledge.registry import (
     BOOK_SOURCE_ID,
@@ -49,6 +51,7 @@ class KnowledgeRouter:
         if not sources:
             return KnowledgeResult()
 
+        started = time.perf_counter()
         results = await asyncio.gather(
             *(s.retrieve(
                 query,
@@ -88,6 +91,11 @@ class KnowledgeRouter:
         # 直接按分数融合即可；这里保留 top_k*2，给上下文留余量。
         merged.chunks.sort(key=lambda c: c.score, reverse=True)
         merged.chunks = merged.chunks[:max(top_k * 2, 8)]
+        retrieval_metrics.record(
+            "router",
+            (time.perf_counter() - started) * 1000,
+            error=any(isinstance(r, Exception) for r in results),
+        )
         return merged
 
     def source_summary(

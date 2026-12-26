@@ -55,3 +55,11 @@ def test_grade_endpoint_limits_guests(client):
         assert client.post("/api/exam/grade", json=body).status_code == 429
     finally:
         exam_mod._grade_limiter._buckets.clear()
+
+
+def test_auth_token_key_hashes_bearer_token():
+    assert rl_mod.auth_token_key(_request()) == ""
+    k1 = rl_mod.auth_token_key(_request({"Authorization": "Bearer abc123"}))
+    k2 = rl_mod.auth_token_key(_request({"Authorization": "Bearer abc124"}))
+    assert k1.startswith("tok:") and k1 != k2
+    assert rl_mod.auth_token_key(_request({"Authorization": "Basic xyz"})) == ""

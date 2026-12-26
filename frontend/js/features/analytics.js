@@ -435,8 +435,12 @@ import {
   });
 
   // 初始化：HTML 里已有欢迎卡片，这里只初始化右侧边栏/仪表盘
+  // 注意：按「当前激活的 Tab」应用侧栏，不能在 300ms 后无条件重置成 chat——
+  // 否则页面刚加载就切到 图谱/背单词 时，侧栏会被延迟回调改回对话的侧栏。
   setTimeout(() => {
-    window.updateSidebar('chat');
+    const active = document.querySelector('.tab-btn.active');
+    const tab = active && active.id ? active.id.replace('tab-', '') : 'chat';
+    window.updateSidebar?.(tab);
     refreshDashboard();
   }, 300);
 

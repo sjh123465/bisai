@@ -133,6 +133,23 @@ def test_socratic_hint_level_and_teach_back_prompts():
     assert "这里有个漏洞" in system2
 
 
+def test_transfer_learning_modes_prompts():
+    """类比迁移 / 语境迁移 / 应试冲刺 / 项目实战：各自注入不同的教学模式指令。"""
+    cases = {
+        "analogy": ("类比迁移", "对应概念", "失效"),
+        "transfer": ("语境迁移训练", "原语境", "共同结构"),
+        "exam": ("应试冲刺", "考点定位", "得分点"),
+        "project": ("项目实战", "验收标准", "最小可行版本"),
+    }
+    for mode, markers in cases.items():
+        fake = _FakeLLM([_final(f"{mode} 回答")])
+        agent = _agent_with(fake)
+        asyncio.run(_collect(agent.chat_stream("讲讲快速排序", mode=mode)))
+        system = fake.chat_calls[0][0]["content"]
+        assert f"本轮模式：{markers[0]}" in system
+        assert markers[1] in system and markers[2] in system
+
+
 def test_collect_sources_dedupes_and_keeps_names():
     chunks = [
         SimpleNamespace(source_name="高等数学", source_type="major",

@@ -1,8 +1,11 @@
 """限流中间件 — 滑动窗口计数（内存版，单实例足够）
 
-- 默认每 IP 每分钟 60 次，可经 RATE_LIMIT_PER_MIN 配置
+- 匿名请求默认按 IP 每分钟 60 次（RATE_LIMIT_PER_MIN 可配）；
+- 已登录请求按 Bearer token 独立计数（同一校园网 NAT 出口下每个学生各有额度），
+  并叠加一个 10× 的 IP 总闸，防止伪造随机 token 绕过 IP 限流；
 - 豁免: /health、/、/static、/docs、/openapi.json
 """
+import hashlib
 import time
 from collections import defaultdict, deque
 
@@ -60,10 +63,28 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def auth_token_key(request: Request) -> str:
+    """从 Authorization: Bearer <token> 取限流键（只做哈希，不校验签名）。"""
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        return ""
+    token = header[7:].strip()
+    if not token:
+        return ""
+    return "tok:" + hashlib.sha1(token.encode("utf-8")).hexdigest()[:16]
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
+    # 已登录流量在同一出口 IP 上的总闸倍数：
+    # 校园网 / 公司 NAT 下几十个学生共用一个公网 IP，如果只按 IP 限流会集体 429。
+    AUTH_IP_BURST_FACTOR = 10
+
     def __init__(self, app):
         super().__init__(app)
-        self.limiter = RateLimiter(get_settings().rate_limit_per_min)
+        limit = max(1, int(get_settings().rate_limit_per_min))
+        self.limiter = RateLimiter(limit)                                      # 匿名：按 IP
+        self.token_limiter = RateLimiter(limit)                                # 已登录：按 token
+        self.auth_ip_limiter = RateLimiter(limit * self.AUTH_IP_BURST_FACTOR)  # IP 总闸
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
@@ -71,7 +92,16 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         client_ip_address = client_ip(request)
-        ok, remaining = self.limiter.check(client_ip_address)
+        token_key = auth_token_key(request)
+        if token_key:
+            # 已登录按 token 独立计数（同一校园网 NAT 下每人各有额度），
+            # 同时保留一个 IP 总闸，避免伪造随机 token 绕过 IP 限流。
+            ok_token, remain_token = self.token_limiter.check(token_key)
+            ok_ip, remain_ip = self.auth_ip_limiter.check(client_ip_address)
+            ok = ok_token and ok_ip
+            remaining = min(remain_token, remain_ip) if ok else 0
+        else:
+            ok, remaining = self.limiter.check(client_ip_address)
         if not ok:
             return JSONResponse(
                 {"detail": "请求过于频繁，请稍后再试（限流: 每分钟 "

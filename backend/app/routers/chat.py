@@ -51,8 +51,12 @@ class ChatRequest(BaseModel):
     # 兼容旧客户端的知识源 ID（builtin / books / major:<id>）
     knowledge_sources: Optional[List[str]] = Field(None, max_length=20, description="可选：本次使用的知识源")
     book_ids: Optional[List[str]] = Field(None, max_length=50, description="可选：本次使用的书籍 ID")
-    # 教学交互模式：direct=直接讲解（默认），socratic=苏格拉底引导，teach_back=学生讲、AI 指漏洞
-    mode: Optional[str] = Field("direct", description="direct / socratic / teach_back")
+    # 教学交互模式：direct=直接讲解（默认）、socratic=苏格拉底引导、teach_back=教回模式，
+    # 以及迁移式学习情境 analogy=类比迁移 / transfer=语境迁移训练 / exam=应试冲刺 / project=项目实战
+    mode: Optional[str] = Field(
+        "direct",
+        description="direct / socratic / teach_back / analogy / transfer / exam / project",
+    )
     # 苏格拉底提示阶梯 1-4：追问 / 提示 / 反例 / 总结
     hint_level: Optional[int] = Field(1, ge=1, le=4, description="hint level 1-4")
 

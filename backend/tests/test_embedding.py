@@ -81,6 +81,7 @@ def test_vector_store_uses_query_and_passage_embeddings(monkeypatch, tmp_path):
     monkeypatch.setattr(vector_service, "get_settings", lambda: _Cfg(str(tmp_path / "chroma")))
     monkeypatch.setattr(vector_service, "embedding_signature", lambda: ("test-model", 512))
     monkeypatch.setattr(vector_service, "embed_local", rec_embed)
+    monkeypatch.setattr(vector_service, "embed_query", lambda text: rec_embed([text], is_query=True)[0])
 
     store = vector_service.VectorStore()
     asyncio.run(store.add_documents([{"id": "d1", "text": "红黑树"}]))
@@ -106,3 +107,23 @@ def test_vector_store_rebuilds_on_signature_change(monkeypatch, tmp_path):
 
     assert new.count() == 0
     assert new.collection.metadata["embedding_model"] == "new-model"
+
+
+class _LongFakeModel:
+    def __init__(self):
+        self.kwargs = []
+
+    def passage_embed(self, texts, **kwargs):
+        self.kwargs.append(kwargs)
+        return iter([[1.0] + [0.0] * 511 for _ in texts])
+
+
+def test_embed_local_uses_batch1_for_long_passages(monkeypatch):
+    fake = _LongFakeModel()
+    monkeypatch.setattr(embedding_service, "_get_model", lambda: fake)
+    embedding_service.embed_local(["长" * 300, "文" * 300])
+    assert fake.kwargs == [{"batch_size": 1}]
+    fake2 = _LongFakeModel()
+    monkeypatch.setattr(embedding_service, "_get_model", lambda: fake2)
+    embedding_service.embed_local(["短文本", "也短"])
+    assert fake2.kwargs == [{}]

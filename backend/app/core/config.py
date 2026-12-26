@@ -41,10 +41,26 @@ class Settings(BaseSettings):
     book_ocr_dpi: int = 150                    # OCR 页面渲染 DPI
     book_ocr_max_pages: int = 1000             # 单本 PDF 最多 OCR 页数
 
+    # 自定义词书（背单词 · 四六级）— 按用户隔离，文件与索引存这里
+    vocab_dir: str = "./data/vocab"
+
     # Embedding 模型下载源（国内默认走镜像，官方源可设为 https://huggingface.co）
     hf_endpoint: str = "https://hf-mirror.com"
     # FastEmbed 模型缓存目录（首次启动下载 bge-small，约 91MB）
     embedding_cache_dir: str = "./data/models"
+
+    # 本地 cross-encoder 精排（FastEmbed TextCrossEncoder）：首次使用下载约 570MB（INT8）
+    # 测试 / CI / 低配机器可设 RERANKER_ENABLED=0 回退规则重排
+    reranker_enabled: bool = True
+    reranker_model: str = "BAAI/bge-reranker-v2-m3-int8"
+    reranker_top_n: int = 4        # 只精排原排序的前 N 个候选（CPU 上约 45ms/篇，默认 4 篇≈180ms）
+    reranker_weight: float = 0.7   # 精排分与原分数融合权重（其余 1 - weight 给原分数）
+
+    # 查询扩展（使用请求携带的用户 LLM Key）：生成 2-3 条检索式并行检索后 RRF 融合
+    # 无 Key、超时（秒）、解析失败或设为 0 时自动回退为单路检索
+    query_expansion_enabled: bool = True
+    query_expansion_timeout: float = 4.0
+    query_expansion_max: int = 3
 
     # Server
     port: int = 8000

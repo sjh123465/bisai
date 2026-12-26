@@ -95,6 +95,7 @@
       <nav class="tabs" aria-label="主导航">
         <button onclick="switchTab('chat')" id="tab-chat" class="tab-btn active">对话</button>
         <button onclick="switchTab('practice')" id="tab-practice" class="tab-btn">练一练</button>
+        <button onclick="switchTab('vocab')" id="tab-vocab" class="tab-btn">背单词</button>
         <button onclick="switchTab('graph')" id="tab-graph" class="tab-btn">图谱</button>
         <button onclick="switchTab('teacher')" id="tab-teacher" class="tab-btn">学情</button>
       </nav>
@@ -238,6 +239,16 @@
             <input id="teachback-toggle" type="checkbox" style="accent-color:#A8442E">
             <span>教回模式</span>
           </label>
+          <select id="transfer-mode" onchange="setTransferMode(this.value)" aria-label="迁移学习情境"
+                  title="换一种学习语境：类比迁移 / 迁移训练 / 应试冲刺 / 项目实战"
+                  class="text-[11px] text-slate-500 px-1.5 py-0.5 border border-slate-300 bg-transparent"
+                  style="border-radius:6px">
+            <option value="">学习情境</option>
+            <option value="analogy">类比迁移</option>
+            <option value="transfer">迁移训练</option>
+            <option value="exam">应试冲刺</option>
+            <option value="project">项目实战</option>
+          </select>
           </div>
           <button onclick="clearChatUI()" class="tool-link">
             <svg class="cm-icon cm-icon-sm" aria-hidden="true"><use href="#i-trash"></use></svg>清空对话
@@ -312,6 +323,21 @@
         </div>
       </div>
 
+      <!-- 间隔复习：BKT 掌握度 + 遗忘间隔（localStore 本地数据，纯前端计算） -->
+      <div id="review-plan-box" class="section-block">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <div>
+            <div class="eyebrow">Spaced review</div>
+            <h2 class="panel-title">今日复习</h2>
+          </div>
+          <button onclick="refreshReviewPlan()" class="btn btn-quiet btn-sm">刷新</button>
+        </div>
+        <p class="panel-sub">按 BKT 掌握度与遗忘间隔排程：到期越久、掌握度越低越靠前；点「复习」直接针对该知识点出题。</p>
+        <div id="review-plan-list" class="space-y-2 mt-3">
+          <p class="text-xs text-slate-500">还没有练习记录 · 先去练一练，答题后会自动生成间隔复习计划。</p>
+        </div>
+      </div>
+
       <div class="section-block">
         <div id="exam-question" class="question-card hidden">
           <div id="paper-progress" class="hidden mb-3 flex items-center justify-between text-xs text-slate-400">
@@ -360,6 +386,141 @@
           <div class="popular-row" id="practice-popular"></div>
         </div>
       </div>
+    </div>
+
+    <!-- ==================== 背单词（四六级 · 本地 SRS） ==================== -->
+    <div id="panel-vocab" class="tab-panel cm-panel hidden">
+      <div class="panel-head vocab-head">
+        <div>
+          <div class="eyebrow">Vocabulary</div>
+          <h2 class="panel-title mt-1">四六级背单词</h2>
+          <p class="panel-sub">每天 20 个新词 · 到期复习 · 四档评分（重来 / 困难 / 良好 / 简单）· 进度只保存在浏览器，按账号隔离。</p>
+        </div>
+      </div>
+
+      <div class="vocab-body">
+        <!-- 三个分区：学习 / 自测 / 错词本 -->
+        <div class="vocab-subnav" role="tablist" aria-label="背单词分区">
+          <button type="button" id="vocab-sub-study" class="vocab-subtab active" role="tab" aria-selected="true"
+                  data-vocab-view="study" onclick="vocabSetView('study')">学习</button>
+          <button type="button" id="vocab-sub-quiz" class="vocab-subtab" role="tab" aria-selected="false"
+                  data-vocab-view="quiz" onclick="vocabSetView('quiz')">自测</button>
+          <button type="button" id="vocab-sub-mistakes" class="vocab-subtab" role="tab" aria-selected="false"
+                  data-vocab-view="mistakes" onclick="vocabSetView('mistakes')">错词本
+            <span id="vocab-mistakes-badge" class="vocab-subtab-badge hidden">0</span>
+          </button>
+        </div>
+
+        <!-- ========== 分区 1：学习 ========== -->
+        <div id="vocab-view-study" class="vocab-view">
+          <div class="vocab-toolbar">
+            <label class="vocab-book-pick">
+              <span class="vocab-toolbar-label">词书</span>
+              <select id="vocab-book" onchange="vocabSwitchBook(this.value)" aria-label="选择词书" class="text-sm">
+                <option value="cet4">CET-4 四级（3849 词）</option>
+                <option value="cet6">CET-6 六级（5407 词）</option>
+              </select>
+            </label>
+            <div class="vocab-toolbar-actions">
+              <button id="vocab-import-btn" onclick="document.getElementById('vocab-file').click()" class="btn btn-ghost btn-sm"
+                      title="导入自定义词书（需登录）：.json / .csv / .txt">导入词书</button>
+              <input id="vocab-file" type="file" accept=".json,.csv,.txt" class="hidden" onchange="vocabImportFile(event)">
+              <button id="vocab-delete-btn" onclick="vocabDeleteBook()" class="btn btn-quiet btn-sm hidden">删除词书</button>
+              <button onclick="vocabReload()" class="btn btn-quiet btn-sm" title="重新加载词库与进度">刷新</button>
+            </div>
+          </div>
+
+          <div id="vocab-stats" class="vocab-stats">
+            <div class="vocab-stat">
+              <div id="vocab-stat-due" class="vocab-stat-value">0</div>
+              <div class="vocab-stat-label">待复习</div>
+            </div>
+            <div class="vocab-stat">
+              <div id="vocab-stat-new" class="vocab-stat-value">0</div>
+              <div class="vocab-stat-label">今日可学新词</div>
+            </div>
+            <div class="vocab-stat">
+              <div id="vocab-stat-learned" class="vocab-stat-value">0</div>
+              <div class="vocab-stat-label">已学</div>
+            </div>
+            <div class="vocab-stat">
+              <div id="vocab-stat-mastered" class="vocab-stat-value">0</div>
+              <div class="vocab-stat-label">已掌握</div>
+            </div>
+          </div>
+
+          <div id="vocab-study-slot" class="vocab-card-slot">
+            <div id="vocab-card" class="vocab-card">
+              <p class="text-sm text-slate-500">正在加载词库…</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========== 分区 2：自测 ========== -->
+        <div id="vocab-view-quiz" class="vocab-view hidden">
+          <div class="vocab-quiz-head">
+            <div>
+              <div class="eyebrow">Self check</div>
+              <h3 class="vocab-section-title">选择题型</h3>
+            </div>
+            <span class="footnote">点题型直接开考；答错自动计入错词本</span>
+          </div>
+          <div class="vocab-quiz-types" role="group" aria-label="自测题型">
+            <button type="button" class="vocab-quiz-type" data-type="choice" onclick="vocabSetQuizType('choice')">
+              <span class="vocab-quiz-type-name">选释义</span>
+              <span class="vocab-quiz-type-desc">看单词，选中文释义</span>
+            </button>
+            <button type="button" class="vocab-quiz-type" data-type="meaning" onclick="vocabSetQuizType('meaning')">
+              <span class="vocab-quiz-type-name">看义选词</span>
+              <span class="vocab-quiz-type-desc">看中文释义，选单词</span>
+            </button>
+            <button type="button" class="vocab-quiz-type" data-type="multi" onclick="vocabSetQuizType('multi')">
+              <span class="vocab-quiz-type-name">一词多义</span>
+              <span class="vocab-quiz-type-desc">多选：哪些释义属于它</span>
+            </button>
+            <button type="button" class="vocab-quiz-type" data-type="spelling" onclick="vocabSetQuizType('spelling')">
+              <span class="vocab-quiz-type-name">拼写</span>
+              <span class="vocab-quiz-type-desc">看释义写出英文单词</span>
+            </button>
+            <button type="button" class="vocab-quiz-type" data-type="polysemy" onclick="vocabSetQuizType('polysemy')">
+              <span class="vocab-quiz-type-name">熟词生义</span>
+              <span class="vocab-quiz-type-desc">熟词偏义 · 精选 66 条</span>
+            </button>
+          </div>
+          <div id="vocab-quiz-slot" class="vocab-card-slot"></div>
+        </div>
+
+        <!-- ========== 分区 3：错词本 ========== -->
+        <div id="vocab-view-mistakes" class="vocab-view hidden">
+          <div id="vocab-mistakes-box" class="vocab-mistakes">
+            <div class="vocab-mistakes-head">
+              <div>
+                <div class="eyebrow">Mistake book</div>
+                <h3 class="vocab-section-title">错词本 <span id="vocab-mistakes-count" class="footnote">0 个词 · 0 次错误</span></h3>
+              </div>
+              <div class="vocab-mistakes-tools">
+                <select id="vocab-mistake-filter" onchange="vocabSetMistakeFilter(this.value)" class="text-xs" aria-label="错误类型筛选">
+                  <option value="all">全部错误</option>
+                  <option value="again">重来（不认识）</option>
+                  <option value="hard">模糊</option>
+                  <option value="spelling">拼写</option>
+                  <option value="choice">选释义</option>
+                  <option value="meaning">看义选词</option>
+                  <option value="multi">一词多义</option>
+                  <option value="polysemy">熟词生义</option>
+                </select>
+                <button type="button" onclick="vocabClearMistakes()" class="btn btn-quiet btn-xs">清空</button>
+              </div>
+            </div>
+            <p class="footnote mb-2">卡片选「重来 / 模糊」或自测答错（拼写、选释义、看义选词、一词多义、熟词生义）的单词会自动记在这里；只存当前账号浏览器本地。</p>
+            <div id="vocab-mistakes-list" class="vocab-mistakes-list">
+              <p class="text-xs text-slate-500">还没有错词；卡片选「重来 / 模糊」或自测答错时，会自动记录在这里。</p>
+            </div>
+          </div>
+        </div>
+
+        <p id="vocab-msg" class="footnote vocab-source-note">词库来源：ECDICT（MIT）· 熟词生义：内置精选 66 条 · 详见 frontend/vocab/NOTICE.md</p>
+      </div><!-- /vocab-body -->
     </div>
 
     <!-- ==================== 图谱 ==================== -->
@@ -572,6 +733,22 @@
       <p id="today-empty" class="footnote mt-2">
         还没有练习记录 · <button onclick="switchTab('chat');sendQuick('给我出一道入门题')" class="text-accent hover:underline">去练一道</button>
       </p>
+    </div>
+
+    <!-- 背单词 Tab：今日词书进度 -->
+    <div id="side-vocab" class="side-block hidden" data-tabs="vocab">
+      <h3 class="side-title"><span>背单词 · 今日</span></h3>
+      <div class="side-stat-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="side-stat">
+          <div id="side-vocab-due" class="side-stat-value">0</div>
+          <div class="side-stat-label mt-0.5">待复习</div>
+        </div>
+        <div class="side-stat">
+          <div id="side-vocab-learned" class="side-stat-value">0</div>
+          <div class="side-stat-label mt-0.5">已学</div>
+        </div>
+      </div>
+      <p id="side-vocab-note" class="footnote mt-2">每天 20 个新词；认识的词按 1/2/4/7/15… 天递增复习。</p>
     </div>
 
     <!-- 学情 Tab：近 7 天进步曲线 -->

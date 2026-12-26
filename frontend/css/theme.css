@@ -2043,3 +2043,115 @@ html.profile-modal-open body { overflow: hidden; }
 .onboarding-strip button { flex:none; border:1px solid var(--line-strong, #DDD5C6); background:transparent; color:inherit; border-radius:6px; padding:3px 10px; font-size:12px; cursor:pointer; }
 .onboarding-strip button:hover { background:rgba(140,54,36,.06); }
 
+
+/* 迁移学习情境下拉：选中时高亮，提醒当前不是默认的「直接讲解」 */
+#transfer-mode.transfer-active { color: var(--accent); border-color: var(--accent); }
+
+/* 间隔复习：今日到期列表 */
+.review-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; border:1px solid var(--line-strong, #DDD5C6); border-radius:8px; }
+.review-item-main { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.review-item-name { font-size:13px; font-weight:600; color:var(--ink, #1F1D1A); }
+.review-item-meta { font-size:11px; color:var(--ink-tertiary, #857E72); }
+.review-item-meta.review-overdue { color:var(--accent, #A8442E); }
+.review-plan-note { margin-top:8px; font-size:11px; color:var(--ink-tertiary, #857E72); }
+
+/* 书架：知识点候选标签（点击向 AI 提问） */
+.book-concepts { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:5px; }
+
+/* 背单词（四六级 · 本地 SRS） */
+.vocab-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:16px 0; }
+.vocab-stat { padding:10px 12px; border:1px solid var(--line-strong, #DDD5C6); border-radius:10px; }
+.vocab-stat-value { font-size:22px; font-weight:700; color:var(--ink, #1F1D1A); line-height:1.2; }
+.vocab-stat-label { font-size:11px; color:var(--ink-tertiary, #857E72); margin-top:2px; }
+.vocab-card { border:1px solid var(--line-strong, #DDD5C6); border-radius:14px; padding:22px 24px; text-align:center; }
+.vocab-card-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+.vocab-word { font-size:34px; font-weight:700; letter-spacing:.5px; color:var(--ink, #1F1D1A); font-family: Georgia, "Times New Roman", serif; word-break:break-word; }
+.vocab-phonetic { font-size:13px; color:var(--ink-tertiary, #857E72); margin-top:4px; }
+.vocab-trans { font-size:15px; line-height:1.7; color:var(--ink-secondary, #57524A); margin:14px auto 0; max-width:560px; white-space:pre-line; }
+.vocab-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin-top:18px; }
+.vocab-done { padding:12px 4px; }
+.vocab-done-title { font-size:18px; font-weight:700; color:var(--ink, #1F1D1A); margin-bottom:8px; }
+.vocab-quiz-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:16px; text-align:left; }
+.vocab-option { padding:9px 12px; border:1px solid var(--line-strong, #DDD5C6); border-radius:8px; background:transparent; color:var(--ink-secondary, #57524A); font-size:13px; cursor:pointer; text-align:left; }
+.vocab-option:hover:not(:disabled) { border-color:var(--accent, #A8442E); color:var(--accent, #A8442E); }
+.vocab-option:disabled { cursor:default; opacity:.85; }
+.vocab-option-correct { border-color:#2F6B3A; color:#2F6B3A; background:rgba(79,107,74,.12); }
+.vocab-option-wrong { border-color:var(--accent, #A8442E); color:var(--accent, #A8442E); background:rgba(168,68,46,.08); }
+.vocab-quiz-result { margin-top:12px; font-size:14px; font-weight:600; color:var(--ink, #1F1D1A); }
+@media (max-width:640px) {
+  .vocab-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .vocab-quiz-options { grid-template-columns:1fr; }
+  .vocab-word { font-size:28px; }
+}
+
+/* 背单词：多种测验题型 */
+.vocab-option-selected { border-color:var(--accent, #A8442E); color:var(--accent, #A8442E); background:rgba(168,68,46,.08); font-weight:600; }
+.vocab-example { margin-top:10px; font-size:15px; line-height:1.6; color:var(--ink, #1F1D1A); font-style:italic; }
+.vocab-example strong { font-style:normal; color:var(--accent, #A8442E); }
+.vocab-poly-common { margin-top:10px; font-size:13px; color:var(--ink-secondary, #57524A); }
+.vocab-quiz-prompt { font-size:17px; line-height:1.6; color:var(--ink, #1F1D1A); font-weight:600; white-space:pre-line; }
+.vocab-spell-hint { margin-top:10px; font-size:13px; color:var(--ink-tertiary, #857E72); letter-spacing:1px; }
+.vocab-spell-row { display:flex; justify-content:center; gap:8px; margin-top:14px; flex-wrap:wrap; }
+.vocab-spell-input { min-width:240px; padding:8px 12px; border:1px solid var(--line-strong, #DDD5C6); border-radius:8px; background:transparent; color:var(--ink, #1F1D1A); font-size:16px; text-align:center; outline:none; }
+.vocab-spell-input:focus { border-color:var(--accent, #A8442E); }
+.book-concepts-toggle { margin-left:2px; font-size:11px; white-space:nowrap; }
+
+/* 背单词：错词本 */
+.vocab-mistakes-list { display:flex; flex-direction:column; gap:6px; max-height:300px; overflow:auto; }
+.vocab-mistake-item { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; border:1px solid var(--line-strong, #DDD5C6); border-radius:8px; }
+.vocab-mistake-main { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.vocab-mistake-word { font-size:13px; font-weight:600; color:var(--ink, #1F1D1A); }
+.vocab-mistake-meaning { font-weight:400; color:var(--ink-secondary, #57524A); font-size:12px; }
+.vocab-mistake-meta { font-size:11px; color:var(--ink-tertiary, #857E72); }
+
+/* ============ 背单词：三分区布局（学习 / 自测 / 错词本） ============ */
+.vocab-head { margin-bottom: 4px; }
+.vocab-subnav { display:flex; gap:22px; border-bottom:1px solid var(--line); margin:14px 0 18px; }
+.vocab-subtab { position:relative; display:inline-flex; align-items:center; gap:4px; padding:8px 2px 10px; border:0; background:transparent; color:var(--ink-tertiary); font-family:var(--font-serif); font-size:15px; letter-spacing:.04em; cursor:pointer; }
+.vocab-subtab:hover { color:var(--ink); }
+.vocab-subtab.active { color:var(--ink); }
+.vocab-subtab.active::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:2px; background:var(--accent); }
+.vocab-subtab-badge { display:inline-block; min-width:18px; padding:0 5px; border-radius:9px; background:var(--accent-soft); color:var(--accent); font-family:var(--font-sans); font-size:10px; line-height:17px; text-align:center; }
+.vocab-view { animation: panelIn .18s var(--ease); }
+.vocab-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; }
+.vocab-book-pick { display:flex; align-items:center; gap:8px; }
+.vocab-toolbar-label { font-size:11px; color:var(--ink-tertiary); letter-spacing:.08em; }
+.vocab-toolbar-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.vocab-stats { border:1px solid var(--line); border-radius:12px; background:var(--paper-raised); overflow:hidden; gap:0; margin:0 0 18px; }
+.vocab-stat { border:0; border-right:1px solid var(--line); border-radius:0; padding:12px 16px; }
+.vocab-stat:last-child { border-right:0; }
+.vocab-card-slot { max-width:720px; margin:0 auto; }
+.vocab-card { background:var(--paper-raised); padding:28px 28px 24px; }
+.vocab-word { font-size:38px; }
+.vocab-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; max-width:520px; margin:20px auto 0; }
+.vocab-actions .btn { width:100%; justify-content:center; }
+.vocab-quiz-head { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; margin-bottom:10px; }
+.vocab-section-title { font-family:var(--font-serif); font-size:16px; font-weight:600; color:var(--ink); letter-spacing:.02em; }
+.vocab-quiz-types { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:18px; }
+.vocab-quiz-type { display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--paper-raised); text-align:left; cursor:pointer; transition:border-color .15s var(--ease), background-color .15s var(--ease); }
+.vocab-quiz-type:hover { border-color:var(--line-strong); }
+.vocab-quiz-type.active { border-color:var(--accent); background:var(--accent-soft); }
+.vocab-quiz-type-name { font-size:13px; font-weight:600; color:var(--ink); }
+.vocab-quiz-type.active .vocab-quiz-type-name { color:var(--accent); }
+.vocab-quiz-type-desc { font-size:11px; color:var(--ink-tertiary); line-height:1.4; }
+.vocab-mistakes { padding:4px 0 0; }
+.vocab-mistakes-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:10px; margin-bottom:8px; }
+.vocab-mistakes-tools { display:flex; align-items:center; gap:6px; }
+.vocab-mistakes-list { max-height:520px; }
+.vocab-source-note { margin-top:16px; }
+@media (max-width: 640px) {
+  .vocab-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .vocab-stat:nth-child(2) { border-right:0; }
+  .vocab-stat:nth-child(-n+2) { border-bottom:1px solid var(--line); }
+  .vocab-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .vocab-subnav { gap:16px; }
+  .vocab-quiz-head { align-items:flex-start; flex-direction:column; gap:4px; }
+  .vocab-card { padding:22px 18px 20px; }
+  .vocab-word { font-size:32px; }
+}
+
+/* 背单词：内容区与外层大边框之间留白（与 .section-block 的 20px 对齐） */
+.vocab-body { padding: 0 20px 18px; }
+@media (max-width: 640px) {
+  .vocab-body { padding: 0 14px 14px; }
+}

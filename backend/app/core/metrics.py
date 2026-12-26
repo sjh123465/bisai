@@ -8,6 +8,8 @@ from collections import defaultdict
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.core.retrieval_metrics import retrieval_metrics
+
 
 class Metrics:
     # 端点维度上限：路径含用户可控段（book_id / node_id），不设上限会被随机路径撑爆内存
@@ -53,6 +55,8 @@ class Metrics:
             "error_rate": round(self.errors / self.total, 4) if self.total else 0.0,
             "qpm": round(self.total / (uptime / 60), 1) if uptime > 0 else 0.0,
             "endpoints": paths,
+            # 检索链路耗时（embed / 向量 / 词法 / 重排）的分阶段 p50/p95 观测
+            "retrieval": retrieval_metrics.snapshot(),
         }
 
 

@@ -13,6 +13,8 @@
 """
 import math
 import os
+import threading
+from collections import OrderedDict
 from typing import Optional
 
 import httpx
@@ -31,6 +33,12 @@ _LOCAL_DIM = 512
 _HASH_MODEL_NAME = "hash-bigram-v1"
 _model = None
 _model_failed = False
+
+# 查询向量 LRU 缓存：同一问题在对话/评测/重试里会重复检索，向量化是查询链路里最贵的一步。
+# 只缓存 query_embed 结果（不缓存文档向量）；容量小，线程安全。
+_QUERY_CACHE_MAX = 512
+_query_cache: "OrderedDict[str, tuple[float, ...]]" = OrderedDict()
+_query_cache_lock = threading.Lock()
 
 
 def _get_model():
@@ -51,10 +59,43 @@ def _get_model():
 
 
 def _reset_model() -> None:
-    """重置懒加载状态（测试/排查问题用）。"""
+    """重置懒加载状态（测试/排查问题用），同时清空查询缓存。"""
     global _model, _model_failed
     _model = None
     _model_failed = False
+    clear_query_cache()
+
+
+def clear_query_cache() -> None:
+    """清空查询向量缓存（模型切换 / 测试 / 运维使用）。"""
+    with _query_cache_lock:
+        _query_cache.clear()
+
+
+def query_cache_stats() -> dict:
+    """查询缓存只读统计（测试 / 观测）。"""
+    with _query_cache_lock:
+        return {"size": len(_query_cache), "max": _QUERY_CACHE_MAX}
+
+
+def embed_query(text: str) -> list[float]:
+    """单条查询向量（带 LRU 缓存）：返回与 ``embed_local([text], is_query=True)[0]`` 相同的向量。
+
+    命中缓存时不再调用 ONNX 模型，避免重复问句（重试、评测、多知识源并行检索）重复编码。
+    """
+    key = _normalize_text(text)
+    with _query_cache_lock:
+        hit = _query_cache.get(key)
+        if hit is not None:
+            _query_cache.move_to_end(key)
+            return list(hit)
+    vec = embed_local([text], is_query=True)[0]
+    with _query_cache_lock:
+        _query_cache[key] = tuple(vec)
+        _query_cache.move_to_end(key)
+        while len(_query_cache) > _QUERY_CACHE_MAX:
+            _query_cache.popitem(last=False)
+    return list(vec)
 
 
 def _normalize_text(text: str) -> str:
@@ -99,7 +140,15 @@ def embed_local(texts: list[str], *, is_query: bool = False) -> list[list[float]
         return _hash_embed(texts)
     try:
         normalized = [_normalize_text(t) for t in texts]
-        vecs = model.query_embed(normalized) if is_query else model.passage_embed(normalized)
+        if is_query:
+            vecs = model.query_embed(normalized)
+        elif len(normalized) > 1 and sum(len(t) for t in normalized) / len(normalized) > 120:
+            # 实测：长文本（约 400 字的书切片）逐条（batch_size=1）推理比整批快 1.7–3 倍
+            # （onnxruntime 对长序列大批量内存/带宽利用反而更差：约 30 → 75 docs/s）。
+            # 短文本不走这个分支，保持整批吞吐。
+            vecs = model.passage_embed(normalized, batch_size=1)
+        else:
+            vecs = model.passage_embed(normalized)
         return [_to_list(v) for v in vecs]
     except Exception as e:
         logger.warning(f"bge-small 编码失败，降级哈希: {e}")

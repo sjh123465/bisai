@@ -1,0 +1,92 @@
+[
+  {
+    "title": "红黑树",
+    "snippet": "一种自平衡二叉查找树，满足根为黑、红节点子节点为黑、任一节点到叶子的路径黑高相同等性质，查找、插入、删除均为 O(log n)。",
+    "url": "https://zh.wikipedia.org/wiki/%E7%BA%A2%E9%BB%91%E6%A0%91",
+    "keywords": ["红黑树", "rbt", "red-black", "自平衡二叉查找树", "红黑"]
+  },
+  {
+    "title": "哈希表",
+    "snippet": "通过哈希函数将键映射到数组下标的数据结构，平均 O(1) 查找；常用链地址法或开放寻址法解决冲突。",
+    "url": "https://zh.wikipedia.org/wiki/%E5%93%88%E5%B8%8C%E8%A1%A8",
+    "keywords": ["哈希表", "散列表", "hash table", "哈希", "散列"]
+  },
+  {
+    "title": "快速排序",
+    "snippet": "分治排序算法：选基准值分区后递归排序，平均时间 O(n log n)，最坏 O(n^2)，原地排序但不稳定。",
+    "url": "https://zh.wikipedia.org/wiki/%E5%BF%AB%E9%80%9F%E6%8E%92%E5%BA%8F",
+    "keywords": ["快速排序", "快排", "quicksort", "quick sort", "pivot", "基准值"]
+  },
+  {
+    "title": "归并排序",
+    "snippet": "分治法排序：递归拆分两半再合并有序子序列，时间稳定 O(n log n)，需要 O(n) 额外空间，是稳定排序。",
+    "url": "https://zh.wikipedia.org/wiki/%E5%BD%92%E5%B9%B6%E6%8E%92%E5%BA%8F",
+    "keywords": ["归并排序", "合并排序", "mergesort", "merge sort"]
+  },
+  {
+    "title": "动态规划",
+    "snippet": "适用于具有最优子结构与重叠子问题的优化方法，可用自顶向下记忆化或自底向上表格实现，如背包、最长公共子序列。",
+    "url": "https://zh.wikipedia.org/wiki/%E5%8A%A8%E6%80%81%E8%A7%84%E5%88%92",
+    "keywords": ["动态规划", "动规", "dp", "dynamic programming", "背包", "记忆化"]
+  },
+  {
+    "title": "二分查找",
+    "snippet": "在有序数组中每次将查找区间减半的查找算法，时间复杂度 O(log n)，需注意左右边界与循环不变量。",
+    "url": "https://zh.wikipedia.org/wiki/%E4%BA%8C%E5%88%86%E6%90%9C%E7%B4%A2%E7%AE%97%E6%B3%95",
+    "keywords": ["二分查找", "二分搜索", "binary search", "折半查找"]
+  },
+  {
+    "title": "传输控制协议",
+    "snippet": "TCP 是面向连接、可靠的传输层协议，通过三次握手建立连接、四次挥手释放连接，并利用序列号、确认与滑动窗口保证可靠性。",
+    "url": "https://zh.wikipedia.org/wiki/%E4%BC%A0%E8%BE%93%E6%8E%A7%E5%88%B6%E5%8D%8F%E8%AE%AE",
+    "keywords": ["tcp", "三次握手", "四次挥手", "传输控制协议", "滑动窗口"]
+  },
+  {
+    "title": "超文本传输协议",
+    "snippet": "HTTP 是应用层的请求-响应协议，基于 TCP，无状态；HTTPS 在 HTTP 之下加入 TLS 提供加密与身份认证。",
+    "url": "https://zh.wikipedia.org/wiki/%E8%B6%85%E6%96%87%E6%9C%AC%E4%BC%A0%E8%BE%93%E5%8D%8F%E8%AE%AE",
+    "keywords": ["http", "https", "超文本传输协议", "请求响应"]
+  },
+  {
+    "title": "极限 (数学)",
+    "snippet": "微积分的基础概念，描述函数值或数列在自变量趋于某值时无限接近的目标值；两个重要极限与等价无穷小替换常用于求极限。",
+    "url": "https://zh.wikipedia.org/wiki/%E6%9E%81%E9%99%90_(%E6%95%B0%E5%AD%A6)",
+    "keywords": ["极限", "两个重要极限", "等价无穷小", "无穷小", "limit"]
+  },
+  {
+    "title": "拉格朗日中值定理",
+    "snippet": "若函数在闭区间连续、开区间可导，则存在一点使切线斜率等于区间端点连线斜率，是微分中值定理的核心结论。",
+    "url": "https://zh.wikipedia.org/wiki/%E5%BE%AE%E5%88%86%E4%B8%AD%E5%80%BC%E5%AE%9A%E7%90%86",
+    "keywords": ["拉格朗日中值定理", "中值定理", "微分中值", "罗尔定理", "柯西中值"]
+  },
+  {
+    "title": "牛顿运动定律",
+    "snippet": "牛顿第一定律描述惯性，第二定律给出 F=ma 的力与加速度关系，第三定律说明作用力与反作用力大小相等方向相反。",
+    "url": "https://zh.wikipedia.org/wiki/%E7%89%9B%E9%A1%BF%E8%BF%90%E5%8A%A8%E5%AE%9A%E5%BE%8B",
+    "keywords": ["牛顿第二定律", "牛顿定律", "牛顿运动定律", "惯性", "f=ma"]
+  },
+  {
+    "title": "电磁感应",
+    "snippet": "法拉第电磁感应定律表明感应电动势正比于磁通量变化率，楞次定律给出感应电流的方向总是阻碍磁通量变化。",
+    "url": "https://zh.wikipedia.org/wiki/%E7%94%B5%E7%A3%81%E6%84%9F%E5%BA%94",
+    "keywords": ["电磁感应", "法拉第", "楞次定律", "感应电动势", "磁通量"]
+  },
+  {
+    "title": "需求价格弹性",
+    "snippet": "衡量需求量对价格变动的敏感程度：弹性大于 1 时降价会增加总收益，小于 1 时降价反而减少总收益。",
+    "url": "https://zh.wikipedia.org/wiki/%E4%BB%B7%E6%A0%BC%E5%BC%B9%E6%80%A7",
+    "keywords": ["需求价格弹性", "价格弹性", "弹性", "总收益", "需求弹性"]
+  },
+  {
+    "title": "纳什均衡",
+    "snippet": "博弈论中在给定他人策略时任何参与人都没有单方面偏离动机的策略组合；囚徒困境的占优策略组合就是纳什均衡。",
+    "url": "https://zh.wikipedia.org/wiki/%E7%BA%B3%E4%BB%80%E5%9D%87%E8%A1%A1",
+    "keywords": ["纳什均衡", "博弈论", "囚徒困境", "nash", "占优策略"]
+  },
+  {
+    "title": "Git",
+    "snippet": "分布式版本控制系统，用提交快照记录代码历史，支持分支、合并与远程仓库协作；常用命令有 commit、branch、merge、push。",
+    "url": "https://zh.wikipedia.org/wiki/Git",
+    "keywords": ["git", "版本控制", "分支", "合并", "github", "提交"]
+  }
+]

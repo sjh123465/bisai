@@ -16,6 +16,8 @@ import {
 
 let _books = [];
 let _majors = [];
+const _conceptsByBook = {};  // book_id -> 知识点候选（/api/books/{id}/concepts，懒加载缓存）
+const _expandedConcepts = new Set();  // 已展开全部知识点的 book_id
 let _pollTimer = null;
 let _maxMb = 200;
 let _ocrMode = 'auto';
@@ -171,6 +173,24 @@ function _renderBooks() {
     const progress = Math.max(0, Math.min(100, Number(book.progress) || 0));
     const processing = ['pending', 'parsing', 'embedding'].includes(book.status);
     const canReindex = ['failed', 'needs_reindex'].includes(book.status);
+    // 知识点候选（章节标题 + 高频术语）：默认显示前 6 个，可展开查看全部；点击直接向 AI 提问
+    const allConcepts = _conceptsByBook[book.id] || [];
+    const expanded = _expandedConcepts.has(book.id);
+    const concepts = expanded ? allConcepts : allConcepts.slice(0, 6);
+    const toggleConcepts = allConcepts.length > 6
+      ? `<button type="button" class="tool-link book-concepts-toggle"
+            onclick="event.preventDefault();event.stopPropagation();toggleBookConcepts(${jsStr(book.id)})">
+            ${expanded ? '收起' : `展开全部 ${allConcepts.length} 个知识点`}</button>`
+      : '';
+    const conceptChips = ready && allConcepts.length
+      ? `<div class="book-concepts">
+          <span class="footnote">知识点（${allConcepts.length}）</span>
+          ${concepts.map(c => `<button type="button" class="graph-chip"
+              onclick="event.preventDefault();event.stopPropagation();askBookConcept(${jsStr(c.name)})"
+              title="${c.kind === 'chapter' ? '章节' : '术语'} · 向 AI 提问「${escapeHtml(c.name)}」">${escapeHtml(c.name)}</button>`).join('')}
+          ${toggleConcepts}
+        </div>`
+      : '';
     return `
       <label class="book-item ${selected ? 'selected' : ''} ${ready ? '' : 'disabled'}">
         <input type="checkbox" ${selected ? 'checked' : ''} ${ready ? '' : 'disabled'}
@@ -184,6 +204,7 @@ function _renderBooks() {
           <div class="book-meta">
             ${escapeHtml(book.filename || '')} · ${_fmtSize(book.size)} · ${Number(book.chunk_count) || 0} 片
           </div>
+          ${conceptChips}
           ${processing ? `<div class="book-bar"><span style="width:${progress}%"></span></div>
             <div class="book-meta">处理中 ${progress}%</div>` : ''}
           ${book.error ? `<div class="book-error">${escapeHtml(book.error)}</div>` : ''}
@@ -256,6 +277,38 @@ function _notifyScopeChanged() {
   window.dispatchEvent(new CustomEvent('cm:scope-changed'));
 }
 
+/** 拉取已就绪书籍的知识点候选（失败不影响书架展示；结果按 book_id 缓存）。 */
+async function _loadBookConcepts() {
+  const readyIds = _books.filter(b => b.status === 'ready').map(b => b.id);
+  const alive = new Set(readyIds);
+  Object.keys(_conceptsByBook).forEach(id => { if (!alive.has(id)) delete _conceptsByBook[id]; });
+  const missing = readyIds.filter(id => !_conceptsByBook[id]);
+  await Promise.all(missing.map(async (id) => {
+    try {
+      const resp = await fetch(`/api/books/${encodeURIComponent(id)}/concepts`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      _conceptsByBook[id] = Array.isArray(data.concepts) ? data.concepts : [];
+    } catch (_) { /* 知识点抽取是增强功能，失败时书架照常可用 */ }
+  }));
+}
+
+/** 点击书架的知识点标签：关闭弹层并带着该知识点去对话提问。 */
+export function askBookConcept(name) {
+  const concept = String(name || '').trim();
+  if (!concept) return;
+  closeBooks();
+  window.switchTab?.('chat');
+  window.sendQuick?.(`请结合我书架里的内容讲解「${concept}」：它是什么、关键性质，以及一个常见易错点。`);
+}
+
+/** 展开 / 收起某本书的全部知识点（弹层内共 7 个以上才显示切换按钮）。 */
+export function toggleBookConcepts(bookId) {
+  if (_expandedConcepts.has(bookId)) _expandedConcepts.delete(bookId);
+  else _expandedConcepts.add(bookId);
+  _renderBooks();
+}
+
 export async function refreshBooks({ silent = false } = {}) {
   await _loadMajors();
   if (!_loggedIn()) {
@@ -279,6 +332,7 @@ export async function refreshBooks({ silent = false } = {}) {
       _ocrMode = String(data.ocr?.mode || _ocrMode);
       _formats = Array.isArray(data.supported_formats) && data.supported_formats.length
         ? data.supported_formats : _formats;
+      await _loadBookConcepts();
       pruneKnowledgeScope(_books.filter(b => b.status === 'ready').map(b => b.id));
     }
   } catch (e) {
@@ -363,6 +417,7 @@ export async function deleteBook(bookId) {
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
     removeBookFromScope(bookId);
+    delete _conceptsByBook[bookId];
     _msg('已删除', true);
     await refreshBooks({ silent: true });
   } catch (e) {
@@ -375,6 +430,7 @@ export async function reindexBook(bookId) {
     const resp = await fetch(`/api/books/${encodeURIComponent(bookId)}/reindex`, { method: 'POST' });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+    delete _conceptsByBook[bookId];
     _msg('已开始重建索引…', true);
     await refreshBooks({ silent: true });
     _schedulePoll();
@@ -394,4 +450,6 @@ Object.assign(window, {
   toggleBookScope,
   deleteBook,
   reindexBook,
+  askBookConcept,
+  toggleBookConcepts,
 });

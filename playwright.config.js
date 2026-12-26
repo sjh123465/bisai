@@ -22,5 +22,10 @@ export default defineConfig({
     url: 'http://127.0.0.1:8099/health',
     reuseExistingServer: true,
     timeout: 180000,
+    // E2E 一轮会连发大量 API 请求；放宽限流避免测试被 429 打断（生产默认不变）
+    env: {
+      RATE_LIMIT_PER_MIN: '100000',
+      CHAT_RATE_LIMIT_PER_MIN: '100000',
+    },
   },
 });

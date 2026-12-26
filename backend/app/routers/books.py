@@ -128,6 +128,15 @@ async def get_book(book_id: str, user: dict = Depends(get_current_user)):
         _raise_http(e)
 
 
+@router.get("/{book_id}/concepts")
+async def get_book_concepts(book_id: str, user: dict = Depends(get_current_user)):
+    """书架知识点候选：章节标题 + 高频术语（离线抽取，旧书首次访问自动补齐）。"""
+    try:
+        return get_book_service().get_book_concepts(user["username"], book_id)
+    except Exception as e:
+        _raise_http(e)
+
+
 @router.delete("/{book_id}")
 async def delete_book(book_id: str, user: dict = Depends(get_current_user)):
     try:

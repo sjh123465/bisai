@@ -27,6 +27,8 @@ import './features/books.js';
 import './features/classroom.js';
 import './features/org.js';
 import './features/profile.js';
+import './features/review.js';
+import './features/vocab.js';
 import { loadGraph } from './features/graph.js';
 import { loadTeacher } from './features/analytics.js';
 import { loadExamConcepts } from './features/exam.js';
@@ -63,10 +65,12 @@ function toggleTheme() {
 applyTheme(_preferredTheme());
 window.toggleTheme = toggleTheme;
 
-// 教学交互模式：直接讲解 / 苏格拉底阶梯 / 教回模式，只存浏览器
+// 教学交互模式：直接讲解 / 苏格拉底阶梯 / 教回模式 + 迁移式学习情境（类比 / 迁移 / 应试 / 项目），只存浏览器
 const _socraticToggle = document.getElementById('socratic-toggle');
 const _teachbackToggle = document.getElementById('teachback-toggle');
+const _transferSelect = document.getElementById('transfer-mode');
 const _hintGroup = document.getElementById('hint-level-group');
+const _TRANSFER_MODES = ['analogy', 'transfer', 'exam', 'project'];
 
 function refreshChatModeUI() {
   const socratic = !!_socraticToggle?.checked;
@@ -76,12 +80,38 @@ function refreshChatModeUI() {
   document.querySelectorAll('.hint-chip').forEach(b => {
     b.classList.toggle('active', Number(b.dataset.hint) === level);
   });
+  // 选中迁移情境时高亮，提醒当前不是默认的「直接讲解」
+  _transferSelect?.classList.toggle('transfer-active', !!usableTransferMode(_transferSelect.value));
+}
+
+function usableTransferMode(value) {
+  return _TRANSFER_MODES.includes(value) ? value : '';
 }
 
 function currentChatMode() {
   if (_teachbackToggle?.checked) return 'teach_back';
   if (_socraticToggle?.checked) return 'socratic';
-  return 'direct';
+  return usableTransferMode(_transferSelect?.value || '') || 'direct';
+}
+
+/** 选择迁移学习情境：与苏格拉底 / 教回互斥（同一时刻只用一种教学模式）。 */
+function setTransferMode(value) {
+  const mode = usableTransferMode(value);
+  if (_transferSelect) _transferSelect.value = mode;
+  if (mode) {
+    if (_socraticToggle) {
+      _socraticToggle.checked = false;
+      localStorage.setItem('cm_socratic', '0');
+    }
+    if (_teachbackToggle) {
+      _teachbackToggle.checked = false;
+      localStorage.setItem('cm_teachback', '0');
+    }
+    localStorage.setItem('cm_transfer_mode', mode);
+  } else {
+    localStorage.removeItem('cm_transfer_mode');
+  }
+  refreshChatModeUI();
 }
 
 function currentHintLevel() {
@@ -99,9 +129,15 @@ if (_socraticToggle) {
   _socraticToggle.checked = localStorage.getItem('cm_socratic') === '1';
   _socraticToggle.addEventListener('change', () => {
     localStorage.setItem('cm_socratic', _socraticToggle.checked ? '1' : '0');
-    if (_socraticToggle.checked && _teachbackToggle) {
-      _teachbackToggle.checked = false;
-      localStorage.setItem('cm_teachback', '0');
+    if (_socraticToggle.checked) {
+      if (_teachbackToggle) {
+        _teachbackToggle.checked = false;
+        localStorage.setItem('cm_teachback', '0');
+      }
+      if (_transferSelect) {
+        _transferSelect.value = '';
+        localStorage.removeItem('cm_transfer_mode');
+      }
     }
     refreshChatModeUI();
   });
@@ -111,12 +147,30 @@ if (_teachbackToggle) {
   _teachbackToggle.checked = localStorage.getItem('cm_teachback') === '1';
   _teachbackToggle.addEventListener('change', () => {
     localStorage.setItem('cm_teachback', _teachbackToggle.checked ? '1' : '0');
-    if (_teachbackToggle.checked && _socraticToggle) {
-      _socraticToggle.checked = false;
-      localStorage.setItem('cm_socratic', '0');
+    if (_teachbackToggle.checked) {
+      if (_socraticToggle) {
+        _socraticToggle.checked = false;
+        localStorage.setItem('cm_socratic', '0');
+      }
+      if (_transferSelect) {
+        _transferSelect.value = '';
+        localStorage.removeItem('cm_transfer_mode');
+      }
     }
     refreshChatModeUI();
   });
+}
+
+// 初始化：恢复迁移学习情境；它同样与苏格拉底 / 教回互斥（同一时刻只用一种教学模式）
+if (_transferSelect) {
+  const savedTransfer = usableTransferMode(localStorage.getItem('cm_transfer_mode') || '');
+  _transferSelect.value = savedTransfer;
+  if (savedTransfer) {
+    if (_socraticToggle) _socraticToggle.checked = false;
+    if (_teachbackToggle) _teachbackToggle.checked = false;
+    localStorage.setItem('cm_socratic', '0');
+    localStorage.setItem('cm_teachback', '0');
+  }
 }
 
 // 历史状态可能同时打开两种模式；初始化时统一为互斥，避免“界面显示苏格拉底、实际按教回发送”
@@ -136,7 +190,7 @@ if (localStorage.getItem('cm_onboarded') !== '1') {
   document.getElementById('onboarding-strip')?.removeAttribute('hidden');
 }
 
-Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, dismissOnboarding });
+Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, setTransferMode, dismissOnboarding });
 
   marked.setOptions({
     breaks: true,
@@ -367,11 +421,11 @@ Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, dismiss
   // ---------- Tab 切换 ----------
   /**
    * 切换主区 Tab（对话 / 练一练 / 图谱 / 学情），并同步右侧边栏与懒加载数据。
-   * @param {'chat'|'practice'|'graph'|'teacher'} name - Tab 标识
+   * @param {'chat'|'practice'|'vocab'|'graph'|'teacher'} name - Tab 标识
    * @returns {void}
    */
   function switchTab(name) {
-    ['chat','practice','graph','teacher'].forEach(t => {
+    ['chat','practice','vocab','graph','teacher'].forEach(t => {
       const p = document.getElementById('panel-' + t);
       const b = document.getElementById('tab-' + t);
       if (t === name) {
@@ -389,6 +443,10 @@ Object.assign(window, { currentChatMode, currentHintLevel, setHintLevel, dismiss
       loadExamConcepts();
       window.refreshTodayStats?.();
       window.loadStudentAssignments?.();
+      window.refreshReviewPlan?.();
+    }
+    if (name === 'vocab') {
+      window.refreshVocabPanel?.();
     }
   }
 

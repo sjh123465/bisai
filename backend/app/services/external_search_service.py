@@ -26,7 +26,8 @@ _ALLOWED_LANGS = {"zh", "en"}
 _TAG_RE = re.compile(r"<[^>]+>")
 _CACHE_TTL = 300
 _cache: dict[tuple[str, str, int], tuple[float, list[dict]]] = {}
-_LOCAL_FILE = Path(__file__).resolve().parents[2] / "data" / "external_refs.json"
+# 离线镜像属于仓库自带的静态内容，放在包内随 Git 分发（backend/data/ 是运行时数据，不入库）
+_LOCAL_FILE = Path(__file__).resolve().parents[1] / "knowledge" / "external_refs.json"
 _local_refs: list[dict] | None = None
 
 

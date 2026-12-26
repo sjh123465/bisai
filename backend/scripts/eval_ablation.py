@@ -36,7 +36,7 @@ async def eval_mode(major_id: str, cases: list, mode: str) -> dict:
     hits = 0
     rr_sum = 0.0
     for question, expected in cases:
-        data = await graphrag.retrieve(question, vector_top_k=TOP_K, mode=mode)
+        data = await graphrag.retrieve(question, vector_top_k=TOP_K, mode=mode, use_cross_encoder=False)
         ranked = combined_ranking(data)
         rank = ranked.index(expected) + 1 if expected in ranked else 0
         hits += 1 if rank else 0

@@ -22,7 +22,7 @@ jobs:
         run: python -m ruff check app tests scripts
       - name: Style check
         working-directory: backend
-        run: python -m pycodestyle app tests
+        run: python -m pycodestyle app tests scripts
       - name: Cache FastEmbed model
         uses: actions/cache@v4
         with:
@@ -33,7 +33,13 @@ jobs:
         run: python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=65
       - name: Retrieval smoke（四专业 Recall@5 阈值 90%）
         working-directory: backend
+        env:
+          # CI 不下载 570MB cross-encoder 模型：用规则重排链路做质量门禁（与 README 的 98.8% 口径一致）
+          RERANKER_ENABLED: "0"
         run: python scripts/eval_retrieval.py --fail-under 0.9
+      - name: Retrieval benchmark smoke（5 千级，ANN Recall@10 门禁 0.9）
+        working-directory: backend
+        run: python scripts/benchmark_retrieval.py --quick --skip-e2e --min-recall 0.9
       - name: Dependency audit（pip，告警不阻断）
         continue-on-error: true
         run: |
