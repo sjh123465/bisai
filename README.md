@@ -15,7 +15,7 @@
 ## 文档导航
 
 - **第一次接触代码**：直接跳到下面的 [5 分钟读懂这个仓库](#-5-分钟读懂这个仓库)（架构表 → 目录地图 → 请求链路 → 「我要改 X」索引）。
-- **PDF 技术文档（v3.2）**：提交包根目录的 `CodeMentor技术文档.pdf`，覆盖系统架构、GraphRAG、学习画布、提示阶梯、部署、API、测试与效果证据，适合提交与打印（PDF 为提交附件，未纳入 Git；克隆仓库后请向团队获取）。
+- **PDF 技术文档（v3.3）**：提交包根目录的 `CodeMentor技术文档.pdf`（30 页），覆盖系统架构、GraphRAG 与检索体系、学习画布、提示阶梯、背单词与复习计划、部署、API、测试与效果证据，并按赛题要求逐条对应「作品介绍文档」七项说明，适合提交与打印（PDF 为提交附件，未纳入 Git；克隆仓库后请向团队获取）。
 - [5 分钟演示脚本](docs/DEMO.md) · [评测与效果证据](docs/eval-report.md) · [商业与社会价值](docs/BUSINESS.md) · [竞赛要求对照自查](docs/COMPETITION.md) · [检索强化与性能基准](docs/RETRIEVAL.md) · [工程化约定与校验](docs/ENGINEERING.md)。
 
 ### 对照赛题评分维度（自查速览）
@@ -52,7 +52,7 @@
 | 前端 | 原生 ES Modules + Tailwind 预编译 CSS + 少量 TypeScript 模块 | `frontend/index.html` → `frontend/js/app.js` |
 | 后端 | FastAPI（SSE 流式）+ Pydantic | `backend/app/main.py` |
 | Agent | 自研工具循环（最多 3 轮） | `backend/app/agents/agent_service.py` |
-| 检索 | NetworkX 图谱 + Chroma 向量 + 规则/Embedding 重排 | `backend/app/services/graphrag_service.py` |
+| 检索 | NetworkX 图谱 + Chroma 向量 + SQLite FTS5 词法索引 + cross-encoder 精排 | `backend/app/services/graphrag_service.py` |
 | 判分 | `grading_plan` 冻结后确定性执行（不调模型） | `backend/app/services/grading_service.py` |
 | 存储 | JSON 文件（用户/班级）+ Chroma 目录 + 图谱 JSON | `backend/data/` |
 
@@ -63,12 +63,14 @@ CodeMentor/
 ├─ frontend/                 # 前端（零构建，浏览器直接加载）
 │  ├─ index.html             # 单页骨架：所有面板的 DOM 与内联事件入口
 │  ├─ js/app.js              # 前端总入口：启动、路由（switchTab）、上传、登录态
-│  ├─ js/features/           # 业务域：chat / exam / analytics / classroom / graph / books ...
-│  ├─ js/core/               # 基础设施：env、sse、render、localStore（BKT/错题）、chatStore
+│  ├─ js/features/           # 业务域：chat / exam / analytics / classroom / graph / books / vocab / review ...
+│  ├─ js/core/               # 基础设施：env、sse、render、localStore（BKT/错题）、chatStore、vocabSrs、reviewPlan
 │  ├─ src/                   # TypeScript 源码（编译到 js/，产物提交到仓库）
+│  │  ├─ core/               # 类型安全的核心逻辑（BKT、SRS、复习计划、IDB、数据模型等 6 个模块）
 │  │  ├─ components/         # 唯一转义实现 html.ts + 原子组件 cards.ts
 │  │  ├─ features/*View.ts   # 纯函数模板：练一练 / 作业 / 学情的 HTML 生成
 │  │  └─ state/store.ts      # 类型化 store（get/set/subscribe）
+│  ├─ vocab/                 # 离线词库：CET-4 / CET-6 / 熟词生义（ECDICT，MIT）
 │  ├─ css/                   # theme.css（设计系统）+ tailwind.build.css（预编译产物）
 │  ├─ vendor/                # 本地化依赖：marked、DOMPurify、ECharts、KaTeX、transformers
 │  └─ sw.js                  # Service Worker（vendor 缓存优先，HTML/JS 网络优先）
@@ -76,11 +78,11 @@ CodeMentor/
 │  ├─ app/main.py            # 应用装配：中间件、路由挂载、静态资源、启动种子
 │  ├─ app/routers/           # HTTP 层：chat / exam / knowledge / books / classroom / code ...
 │  ├─ app/agents/            # Agent 循环与工具定义（含系统提示词）
-│  ├─ app/services/          # 领域实现：graphrag、grading、sandbox、ast、book、video ...
+│  ├─ app/services/          # 领域实现：graphrag、reranker、query_expansion、book_text_index、vocab、grading、sandbox ...
 │  ├─ app/knowledge/         # 知识源协议（KnowledgeSource）、专业注册表、路由与合并
 │  ├─ app/mcp/server.py      # 可选：MCP stdio 工具服务
-│  ├─ data/                  # users.json、classroom.json、graphs/*.json、chroma/、books/
-│  ├─ scripts/               # eval_retrieval.py（检索）、eval_answer_quality.py（回答质量）
+│  ├─ data/                  # users.json、classroom.json、graphs/*.json、chroma/、books/、vocab/
+│  ├─ scripts/               # eval_retrieval.py / benchmark_retrieval.py（检索）、eval_answer_quality.py、verify.py
 │  ├─ tests/                 # pytest（233 条）
 │  └─ requirements.txt
 ├─ e2e/                      # Playwright 端到端（8 条）
@@ -92,7 +94,7 @@ CodeMentor/
 1. 用户在 `frontend/index.html` 的输入框提交 → `js/features/chat.js` 调 `POST /api/chat/stream`
 2. `backend/app/routers/chat.py` 校验 Key（请求头 `X-LLM-*`）并把请求交给 `agents/agent_service.py`
 3. Agent 判断需要检索 → 调工具 `search_knowledge` → `app/knowledge/router.py` 按所选专业/书架分发
-4. 每个知识源走 `services/graphrag_service.py`：图谱节点匹配 + Chroma 向量召回 + 重排，返回片段与节点
+4. 每个知识源走 `services/graphrag_service.py`：图谱节点匹配 + Chroma 向量召回 + FTS5 词法召回 → RRF 融合与 cross-encoder 精排，返回片段与节点
 5. Agent 把片段拼进上下文再交给模型（`services/llm_service.py`），可再调工具（最多 3 轮）
 6. 后端以 SSE 逐块推送：思考阶段、工具结果、回答正文、引用覆盖元数据
 7. `js/core/sse.js` 解析事件流 → `render.js` 渲染 Markdown（DOMPurify 消毒）→ 气泡里显示来源与「引用 N 处」
@@ -106,6 +108,10 @@ CodeMentor/
 | 调回答风格 / 系统提示词 | `backend/app/agents/agent_service.py` |
 | 加/改 Agent 工具、调整最大轮数 | `backend/app/agents/agent_service.py` |
 | 改检索召回、重排权重、图谱跳数 | `backend/app/services/graphrag_service.py` |
+| 改精排 / 查询扩展 / 词法索引 | `app/services/reranker_service.py`、`query_expansion_service.py`、`book_text_index.py` |
+| 改四六级词库、熟词生义 | `frontend/vocab/cet4.json`、`cet6.json`、`polysemy.json` |
+| 改背单词记忆模型 / 复习节奏 | `frontend/src/core/vocabSrs.ts`、`reviewPlan.ts`（**改完必须 `npm run build:frontend`**） |
+| 改限流策略 | `backend/app/core/ratelimit.py` |
 | 加知识点 / 调前置关系 | `backend/data/graphs/<major>.json` + `app/knowledge/majors.py` |
 | 接入新的知识源（网盘、外部库） | 实现 `app/knowledge/base.py` 的 `KnowledgeSource`，在 `app/knowledge/registry.py` 注册 |
 | 改题目结构 / 判题方案生成 | `backend/app/services/exam_service.py` |
@@ -522,6 +528,13 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 判题：选择/判断比对答案；编程题测试用例 + AST/风格规则
 - 错题重做、PEP8 检查、Ctrl+Enter 提交、Tab 缩进
 - 个人结果只更新浏览器本地 BKT/错题本，可导出/导入
+
+### 🃏 背单词 · 复习计划
+
+- 内置 CET-4 3849 / CET-6 5407 离线词库（ECDICT，MIT），带音标、释义与词频；可导入自定义词书（.json / .csv / .txt，需登录，按用户隔离）
+- 四档评分（重来 / 困难 / 良好 / 简单）+ FSRS 风格记忆模型：稳定度 S、难度 D、可提取性 R，目标记住率 90%；每日 20 新词、复习上限 100，逾期最久优先
+- 五种自测：选释义 / 看义选词 / 一词多义（多选）/ 拼写 / 熟词生义（人工精选 66 条）；答错自动进错词本，可筛选、移出、清空
+- 复习计划按薄弱概念生成清单；背诵进度与错词本只存浏览器，按账号隔离
 
 ### 🗺️ 图谱
 
